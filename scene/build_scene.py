@@ -390,6 +390,103 @@ def build_pigeon(with_kernel=True):
     return root
 
 
+def _pigeon_body_mat():
+    """Blue-grey toy plastic with a purple->teal neck sheen, driven by height on the model (object coords)."""
+    m = bpy.data.materials.new("pg_body")
+    m.use_nodes = True
+    nt = m.node_tree
+    b = nt.nodes["Principled BSDF"]
+    b.inputs["Roughness"].default_value = 0.42
+    b.inputs["Specular IOR Level"].default_value = 0.4
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(tc.outputs["Object"], sep.inputs["Vector"])
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.interpolation = "LINEAR"
+    cols = [
+        (0.0, (0.46, 0.50, 0.60)),   # body
+        (0.68, (0.46, 0.50, 0.60)),
+        (0.72, (0.36, 0.20, 0.55)),  # purple band
+        (0.79, (0.12, 0.45, 0.50)),  # teal band
+        (0.86, (0.20, 0.50, 0.50)),
+        (0.90, (0.44, 0.48, 0.58)),  # head
+    ]
+    ramp.color_ramp.elements[0].position, ramp.color_ramp.elements[0].color = cols[0][0], (*cols[0][1], 1)
+    ramp.color_ramp.elements[1].position, ramp.color_ramp.elements[1].color = cols[-1][0], (*cols[-1][1], 1)
+    for pos, c in cols[1:-1]:
+        e = ramp.color_ramp.elements.new(pos)
+        e.color = (*c, 1)
+    # body mesh local z runs about -4.0 (belly) .. 3.5 (head top): map to 0..1
+    add = nt.nodes.new("ShaderNodeMath")
+    add.operation = "ADD"
+    add.inputs[1].default_value = 4.0
+    nt.links.new(sep.outputs["Z"], add.inputs[0])
+    div = nt.nodes.new("ShaderNodeMath")
+    div.operation = "DIVIDE"
+    div.inputs[1].default_value = 7.5
+    nt.links.new(add.outputs[0], div.inputs[0])
+    nt.links.new(div.outputs[0], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], b.inputs["Base Color"])
+    return m
+
+
+def build_pigeon_fbx(height=1.75, with_kernel=True, path=None):
+    """Stylised pigeon from the supplied Golyb.fbx, recoloured in a bright toy-plastic palette.
+
+    Parts stay separate objects (wings, eyes, beak, feet) so they can be animated.
+    Returns wrapper "Pigeon"; the model stands on z=0 facing -Y.
+    """
+    path = path or os.path.join(ASSETS, "pigeon", "Golyb.fbx")
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.fbx(filepath=path)
+    dup = bpy.data.objects.get("polySurface91")  # merged black duplicate of the whole bird
+    if dup is not None and dup not in before:
+        bpy.data.objects.remove(dup, do_unlink=True)
+    new = [o for o in bpy.data.objects if o not in before]
+    wrapper = empty("Pigeon")
+    model = empty("PigeonModel")
+    model.parent = wrapper
+    for o in [o for o in new if o.parent is None]:
+        o.parent = model
+    # FBX is in cm-ish units: ~0.0853 tall after import
+    model.scale = (height / 0.0853,) * 3
+    sheen = _pigeon_body_mat()
+    plain = mat("pg_body_plain", (0.46, 0.50, 0.60), 0.42)
+    pal = {
+        "lambert2": sheen,
+        "lambert5": mat("pg_lid", (0.46, 0.50, 0.60), 0.42),
+        "lambert6": mat("pg_legs", (0.92, 0.30, 0.36), 0.4),
+        "lambert7": mat("pg_toes", (0.80, 0.22, 0.30), 0.4),
+        "lambert8": mat("pg_wing", (0.60, 0.63, 0.72), 0.42),
+        "lambert9": mat("pg_dark", (0.07, 0.08, 0.11), 0.45),
+        "lambert11": mat("pg_beak", (0.45, 0.40, 0.38), 0.35),
+        "lambert12": mat("pg_cere", (0.96, 0.96, 0.94), 0.35),
+        "lambert13": mat("pg_beaktip", (0.10, 0.10, 0.11), 0.35),
+        "phongE1": mat("pg_eye", (1.0, 0.42, 0.03), 0.15, 0.0, 0.8),
+        "phongE2": mat("pg_pupil", (0.0, 0.0, 0.0), 0.1, 0.0, 0.8),
+    }
+    for o in new:
+        if o.type != "MESH":
+            continue
+        for i, slot in enumerate(o.material_slots):
+            if slot.material and slot.material.name in pal:
+                keep_sheen = slot.material.name != "lambert2" or o.name == "polySurface71"
+                o.data.materials[i] = pal[slot.material.name] if keep_sheen else plain
+        for p in o.data.polygons:
+            p.use_smooth = True
+    if with_kernel:
+        corn = mat("kernel", (0.99, 0.95, 0.82), 0.7)
+        corn2 = mat("kernel_y", (0.97, 0.82, 0.32), 0.7)
+        ty, tz = -0.04 * model.scale[0], 0.074 * model.scale[0]  # beak tip
+        for i, (dx, dy, dz, r, m) in enumerate([
+            (0, -0.07, -0.04, 0.11, corn), (0.08, -0.06, 0.02, 0.08, corn2), (-0.07, -0.06, 0.02, 0.08, corn),
+            (0.01, -0.11, 0.05, 0.07, corn2), (0.0, -0.03, -0.10, 0.07, corn), (-0.06, -0.11, -0.04, 0.06, corn2),
+        ]):
+            ell(f"kernel{i}", (r, r, r * 0.95), (dx, ty + dy, tz + dz), m, parent=wrapper, seg=14)
+    bpy.context.view_layer.update()
+    return wrapper
+
+
 # ------------------------------------------------------------------- room
 def build_room(table=True):
     wall = mat("wall", (0.93, 0.86, 0.68), 0.85)
