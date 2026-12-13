@@ -21,7 +21,7 @@ for Y in 2000 2026 2050; do
     -c:v libx264 -crf 16 -r 100 -c:a pcm_s16le -shortest "$D/seg.mkv"
 done
 # title over the start of 2000, 1 s hold on the very last frame, then join
-TITLE="drawtext=fontfile=$SANS:text='ONE LAST KERNEL':fontsize=$((H/14)):fontcolor=yellow:borderw=$((H/160)):bordercolor=black:x=(w-text_w)/2:y=h*0.80:enable='lt(t,1.2)'"
+TITLE="drawtext=fontfile=$SANS:text='ONE LAST KERNEL':fontsize=$((H/22)):fontcolor=yellow:borderw=$((H/160)):bordercolor=black:x=(w-text_w)/2:y=h*0.80:enable='lt(t,1.2)'"
 ffmpeg -y -loglevel error -i "$OUT/s2000/seg.mkv" -vf "$TITLE" -c:v libx264 -crf 16 -c:a copy "$OUT/s2000/seg_t.mkv"
 ffmpeg -y -loglevel error -i "$OUT/s2050/seg.mkv" -vf "tpad=stop_mode=clone:stop_duration=1" -af "apad=pad_dur=1" -c:v libx264 -crf 16 -c:a pcm_s16le "$OUT/s2050/seg_t.mkv"
 printf "file '%s'\nfile '%s'\nfile '%s'\n" "$OUT/s2000/seg_t.mkv" "$OUT/s2026/seg.mkv" "$OUT/s2050/seg_t.mkv" > "$OUT/list.txt"
