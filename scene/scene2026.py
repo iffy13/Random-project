@@ -75,9 +75,9 @@ def build(w=270, h_=480, samples=6):
     bowl, kernels = an.make_bowl(n_kernels=55, loc=tuple(BOWL), radius=0.85)
     # his headphones lying on the table, left of the bowl (the helper builds them around a pigeon's head
     # position, so re-centre the parts on the empty)
-    htab = bs.empty("hp_table", (-1.05, -4.45, TABLE_TOP + 0.07))
+    htab = bs.empty("hp_table", (-1.55, -4.25, TABLE_TOP + 0.64))
     htab.scale = (55, 55, 55)
-    htab.rotation_euler = (0, 0, R(25))                  # lying flat on the table
+    htab.rotation_euler = (R(90), 0, R(25))              # standing on its ear-cups, band arched up
     an.make_headphones_on(htab)
     for part in htab.children:
         part.location = (part.location.x, 0.0, 0.0)
@@ -177,9 +177,9 @@ def build(w=270, h_=480, samples=6):
     tipl = Vector(pg.tip.location)
     hp_c = Vector(htab.location)
     band_r = 0.0114 * htab.scale[0]
-    grab_pt = hp_c + Vector((band_r * 0.95, 0.0, 0.0))            # right-hand edge of the band
-    yaw_h = R(-90)
-    pitch_g = R(55)                                                # bowing down to bite the band
+    grab_pt = hp_c + Vector((0.0, 0.0, band_r * 0.95))            # top of the band
+    yaw_h = R(-115)
+    pitch_g = R(15)                                                # bowing down to bite the band
     root_grab = grab_pt - Euler((pitch_g, 0, yaw_h)).to_matrix() @ tipl
     root_grab.z = TABLE_TOP
     mid = Vector((0.75, -4.75, TABLE_TOP))
@@ -199,7 +199,7 @@ def build(w=270, h_=480, samples=6):
     t_land2 = T_HOP2_0 + 0.18
     an.krot(pg.root, F(t_land2), (0, 0, yaw_h))
     an.krot(pg.root, F(T_BITE), (pitch_g, 0, yaw_h))               # bites the band
-    back = Vector((0.45, -0.55, 0.0))                              # steps back from the bowl before lifting
+    back = Vector((0.30, -0.12, 0.0))                              # steps back from the bowl before lifting
     an.kloc(pg.root, F(T_BITE + 0.04), tuple(root_grab))
     an.kloc(pg.root, F(T_BITE + 0.12), tuple(root_grab + back * 0.55 + Vector((0, 0, 0.12))))   # little hop back
     an.kloc(pg.root, F(T_BITE + 0.20), tuple(root_grab + back))
@@ -218,8 +218,8 @@ def build(w=270, h_=480, samples=6):
 
     # line the beak up exactly on the band edge at the bite: shift its keys from the second hop's landing on
     from mathutils import Matrix, Quaternion
-    q_lie0 = Euler((0, 0, R(25))).to_quaternion()
-    edge = hp_c + q_lie0.to_matrix() @ Vector((band_r * 0.95, 0, 0))
+    q_lie0 = Euler((R(90), 0, R(25))).to_quaternion()
+    edge = hp_c + q_lie0.to_matrix() @ Vector((0, band_r * 0.95, 0))      # top of the arched band
     sc.frame_set(F(T_BITE))
     dlt = edge - pg.tip.matrix_world.translation
     for fc in bs.fcurves(pg.root.animation_data.action):
@@ -236,8 +236,8 @@ def build(w=270, h_=480, samples=6):
     print("beak to band edge at the bite:", round((edge - pg.tip.matrix_world.translation).length, 3), "(z part", round(dlt.z, 2), ")")
     # headphone motion: lying on the table -> in the beak (hanging) -> tossed in an arc -> on its head
     htab.rotation_mode = "QUATERNION"
-    q_lie = Euler((0, 0, R(25))).to_quaternion()
-    q_hang = Quaternion((0, 0, 1), R(90)) @ Quaternion((0, 1, 0), R(-90))   # bitten edge up, ring facing the camera
+    q_lie = Euler((R(90), 0, R(25))).to_quaternion()
+    q_hang = Quaternion((1, 0, 0), R(90))                          # hangs from the top of the band, facing the camera
     hp_head = an.make_headphones(pg.model)                        # the copy that sits on its head
     for part in hp_head:
         an.kvis(part, 1, False)
@@ -257,9 +257,9 @@ def build(w=270, h_=480, samples=6):
     for f in range(F(T_BITE) + 1, F(T_TOSS) + 1):                # follows the beak tip, swinging to hang
         sc.frame_set(f)
         tip_w = pg.tip.matrix_world.translation.copy()
-        u = smooth((f - F(T_BITE)) / max(1, F(T_LIFT_HP) - F(T_BITE)))
+        u = smooth((f - F(T_BITE + 0.20)) / max(1, F(T_LIFT_HP) - F(T_BITE + 0.20)))   # dragged flat while it steps back, swings down as it lifts
         q = q_lie.slerp(q_hang, u)
-        off = (q.to_matrix() @ Vector((band_r * 0.95 / s0 * s0, 0, 0)))   # the bitten point stays at the beak
+        off = (q.to_matrix() @ Vector((0, band_r * 0.95, 0)))     # the bitten point stays at the beak
         key_hp(f, tip_w - off, q, s0)
     sc.frame_set(F(T_ON))
     cy, cz = -0.0205, 0.0745
@@ -282,7 +282,9 @@ def build(w=270, h_=480, samples=6):
     an.key_cam(cam, F(0.0), (0.2, -2.0, 4.3), (0.2, -3.6, 2.9), lens=30)       # phone's-eye view
     an.key_cam(cam, F(T_CUT) - 1, (0.45, -2.25, 4.05), (0.15, -3.6, 2.9), lens=34)
     an.key_cam(cam, F(T_CUT), (0.6, -9.6, 7.4), (0.4, -2.0, 3.9), lens=36)
-    an.key_cam(cam, F(T_END), (0.8, -8.6, 7.0), (0.6, -2.2, 3.7), lens=38)
+    an.key_cam(cam, F(T_PG_IN), (0.7, -9.1, 7.2), (0.5, -2.1, 3.8), lens=37)
+    an.key_cam(cam, F(T_PG_LAND + 0.15), (-0.05, -10.2, 6.5), (-0.05, -3.1, 3.2), lens=31)   # eases down-left: keeps the pigeon and headphones in frame
+    an.key_cam(cam, F(T_END), (0.0, -9.9, 6.4), (0.0, -3.2, 3.2), lens=31)
     for fc in bs.fcurves(cam.animation_data.action):
         for kp in fc.keyframe_points:
             kp.interpolation = "CONSTANT" if abs(kp.co[0] - (F(T_CUT) - 1)) < 0.5 else "LINEAR"
