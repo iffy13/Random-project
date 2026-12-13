@@ -22,7 +22,7 @@ import anim as an
 import build_scene as bs
 
 FPS = 100                       # 5 s = 500 frames
-T_END = 6.55
+T_END = 6.95
 NF = int(round(T_END * FPS))
 R = math.radians
 EVENTS = []
@@ -52,23 +52,24 @@ T_MW_ON, T_DING = 1.35, 2.45          # microwave runs, dings
 T_TURNM0, T_TURNM1 = 2.05, 2.50       # turns his body to face the microwave
 T_HANDLE = 2.55                       # hand takes the door handle
 T_DOOR0, T_DOOR1 = 2.70, 3.22         # door swings open
-T_KSHOW, T_KLAND = 2.95, 3.35         # the bag opens: one kernel pops out and lands on the plate
-T_LEAN = 3.30                         # leans in over the counter
-T_PRE = 3.50                          # hand starts its approach from above
-T_GRIP = 4.15                         # kernel seated in the hand's pocket
-T_BACK0, T_BACK1 = 4.30, 5.05         # turns back to the camera holding it
-T_LIFT = 5.30                         # presents it palm-up
-T_SNATCH = 5.62                       # pigeon plucks it upward
-T_SAD = 5.74
+T_KSHOW = 2.95                        # the bag bursts open and collapses; one kernel springs up inside it
+T_BAGREACH, T_GRAB = 3.20, 3.45       # he reaches in and takes hold of the whole bag
+T_BAGOUT = 3.95                       # bag is out of the microwave and held at his chest
+T_BACK0, T_BACK1 = 3.85, 4.45         # turns back to the camera holding the bag
+T_PRE, T_GRIP = 4.40, 5.00            # other hand reaches in and picks the one kernel from inside the bag
+T_LIFT = 5.70                         # presents it palm-up
+T_SNATCH = 6.02                       # pigeon plucks it upward
+T_SAD = 6.14
 
 # --------------------------------------------------------------- geometry
-HERO_STOP = Vector((-1.55, 2.20, 0.0))
+HERO_STOP = Vector((float(os.environ.get("HERO_X", -0.7)), float(os.environ.get("HERO_Y", 2.15)), 0.0))
 HINGE = Vector((-3.68, 2.62, 4.15))
 DOOR_W = 1.78
 HANDLE_R = DOOR_W - 0.08
 PLATE_C = Vector((-2.78, 3.45, 3.43))   # top centre of the turntable
-BAG_Y = PLATE_C.y + 0.30                # the bag sits at the back of the plate; the kernel lands in front of it
-YAW_MW = R(-150)                        # facing the microwave (back mostly to the camera)
+BAG_Y = PLATE_C.y                       # the bag stands in the middle of the plate
+YAW_MW = R(float(os.environ.get("YAW_DEG", -165)))   # facing the microwave (back mostly to the camera)
+BAG_COLLAPSED = (1.0, 0.95, 0.72)       # bag scale after it bursts and collapses (open-topped)
 
 
 def handle_pos(theta):
@@ -89,6 +90,11 @@ def YAW(t):
     if t < T_BACK1:
         return lerp(YAW_MW, R(-15), smooth((t - T_BACK0) / (T_BACK1 - T_BACK0)))
     return R(-15)
+
+
+def pole_L(yaw):
+    """Elbow of his right (screen-left) arm points out to his right and down."""
+    return (-math.cos(yaw), -math.sin(yaw), -1.2)
 
 
 def pole_R(yaw):
@@ -155,12 +161,27 @@ def build_microwave():
     bs._finish(pl, plate)
     pl.location = (PLATE_C.x, PLATE_C.y, PLATE_C.z - 0.025)
     bag_m = bs.mat("bag", (0.94, 0.9, 0.78), 0.8)
-    bag = bs.box("bag", (0.9, 0.34, 1.0), (PLATE_C.x, BAG_Y, PLATE_C.z + 0.2), bag_m, 0.07)
-    stripe = bs.box("bag_stripe", (0.92, 0.36, 0.22), (0, 0, 0), bs.mat("bag_stripe", (0.88, 0.2, 0.2), 0.7), 0.03)
-    stripe.parent = bag
-    stripe.location = (0, 0, -0.1)
-    flap = bs.box("bag_flap", (0.9, 0.05, 0.3), (0, 0, 0.5), bs.mat("bag_flap", (0.88, 0.2, 0.2), 0.7), 0.03)
+    stripe_m = bs.mat("bag_stripe", (0.88, 0.2, 0.2), 0.7)
+    bag = bs.empty("bag", (PLATE_C.x, BAG_Y, PLATE_C.z + 0.2))
+
+    def wall(name, size, loc, m=bag_m):
+        o = bs.box(name, size, loc, m, 0.0)
+        o.parent = bag
+        o.location = loc
+        return o
+
+    wall("bag_front", (0.9, 0.04, 1.0), (0, -0.33, 0))
+    wall("bag_back", (0.9, 0.04, 1.0), (0, 0.33, 0))
+    wall("bag_left", (0.04, 0.7, 1.0), (-0.43, 0, 0))
+    wall("bag_right", (0.04, 0.7, 1.0), (0.43, 0, 0))
+    wall("bag_bottom", (0.9, 0.7, 0.04), (0, 0, -0.48))
+    wall("bag_pad", (0.80, 0.60, 0.80), (0, 0, -0.09))              # crumpled paper the kernel rests on
+    wall("bag_stripe", (0.92, 0.02, 0.22), (0, -0.345, -0.12), stripe_m)
+    flap = bs.empty("bag_lid_hinge", (0, 0.33, 0.5))                # the lid hinges along the back edge
     flap.parent = bag
+    lid = bs.box("bag_lid", (0.9, 0.7, 0.04), (0, 0, 0), stripe_m, 0.0)
+    lid.parent = flap
+    lid.location = (0, -0.33, 0)
     # light inside
     ld = bpy.data.lights.new("mw_light", "POINT")
     ld.energy = 0.0
@@ -227,14 +248,18 @@ def body_acting(h):
         (1.30, 0.0, 0.0, 0.0, 1.000), (1.62, 0.6, 1.5, -1.5, 1.012), (2.00, 0.2, -1.2, -1.0, 0.994),
         (2.30, 1.0, 0.5, -2.0, 1.008), (2.40, -1.8, 0.0, -1.5, 1.015),
         (T_DING + 0.02, -3.5, 0.0, -1.0, 1.055),           # the ding startles him: quick stretch back
-        (T_HANDLE + 0.12, 2.5, 0.0, 0.0, 0.985),           # leans toward the handle
+        (T_HANDLE + 0.12, 4.0, 0.0, 0.0, 0.985),           # leans toward the handle
         (T_DOOR0 + 0.14, -1.5, 1.5, 0.0, 1.020),           # leans back as he pulls
-        (T_DOOR1 + 0.02, 1.5, -1.0, 0.0, 0.990),           # follow-through as the door arrives
-        (T_LEAN, 9.0, 0.0, 0.0, 0.980),                    # leans in over the counter
-        (T_PRE + 0.35, 13.0, 0.0, 0.0, 0.975),             # reaches down toward the kernel
-        (T_GRIP, 15.0, 0.0, 0.0, 0.965),                   # contact: soft squash
-        (T_GRIP + 0.22, 4.0, 0.0, 0.0, 1.025),             # straightens up with it: stretch
-        (T_BACK1, 0.0, 0.0, 2.0, 1.010),
+        (T_DOOR1 + 0.02, 2.5, -1.0, 0.0, 0.990),           # follow-through as the door arrives
+        (T_KSHOW + 0.10, -3.0, 0.0, 0.0, 1.030),           # flinches back as the bag bursts
+        (T_BAGREACH, 10.0, 0.0, 0.0, 0.985),               # leans in to the bag
+        (T_GRAB, 14.0, 0.0, 0.0, 0.970),                   # takes hold: soft squash
+        (T_GRAB + 0.25, -2.5, 0.0, 0.0, 1.030),            # pulls it out: stretch
+        (T_BAGOUT, 1.0, 0.0, 0.0, 1.000),
+        (T_BACK1, 0.0, 0.0, 2.0, 1.005),
+        (T_PRE + 0.30, 5.0, 0.0, 0.0, 0.985),              # bends a little over the bag to pick the kernel
+        (T_GRIP, 7.0, 0.0, 0.0, 0.970),                    # contact: soft squash
+        (T_GRIP + 0.22, 3.0, 0.0, 0.0, 1.025),             # straightens up with it: stretch
         (T_LIFT, -2.0, 0.0, 3.0, 1.025),                   # presents it, leaning back a little proud
         (T_SNATCH - 0.1, -3.0, 0.0, 3.0, 1.030),
         (T_SNATCH + 0.06, 3.5, 0.0, 0.0, 0.970),           # flinches as the pigeon takes it
@@ -361,26 +386,29 @@ def build(w=270, h_=480, samples=6):
         u = smooth((t - T_MW_ON) / (T_DING - T_MW_ON - 0.1))
         near = max([0.0] + [max(0.0, 1 - abs(t - p) / 0.05) for p in pops])
         sz = lerp(0.35, 1.38, u) * (1 + 0.05 * near)
-        sy = lerp(1.0, 1.5, u) * (1 + 0.06 * near)
+        sy = lerp(1.0, 1.3, u) * (1 + 0.06 * near)
         bag.scale = (lerp(1.0, 1.08, u), sy, sz)
         bag.location = (PLATE_C.x, bag_base_y, PLATE_C.z + 0.5 * sz)
         bag.keyframe_insert("scale", frame=f)
         bag.keyframe_insert("location", frame=f)
-    bag.scale = (1.08, 1.5, 1.38)
+    bag.scale = (1.08, 1.3, 1.38)
     bag.location = (PLATE_C.x, bag_base_y, PLATE_C.z + 0.69)
     bag.keyframe_insert("location", frame=F(T_DING + 0.3))
     bag.keyframe_insert("scale", frame=F(T_DING + 0.3))
     bag_center_rest = Vector(bag.location)
 
-    # ---------------- ding; he takes the door handle with his left hand and pulls it open
+    # ---------------- ding; his left hand swings out and takes the door handle, then pulls it open
     ev("ding", T_DING)
     probe_R = h.probe("R", 0.85)
     rf = lambda tt: (HERO_STOP, YAW(tt))
+    pR = lambda tt: pole_R(YAW(tt))
+    pL = lambda tt: pole_L(YAW(tt))
     hp_closed = handle_pos(0.0)
     hoff = Vector((0.04, -0.12, 0.0))              # hand centre sits just in front of the handle
     h.fk(F(T_DING - 0.1), ["RArm", "RForeArm"], [ARMD["R"], [(LAT, -8)]])
-    h.reach_cl(F(T_DING + 0.14), "R", hp_closed + hoff + Vector((0.5, -0.4, 0.15)), pole_R(YAW(T_DING + 0.14)), probe_R, root=rf(T_DING + 0.14))
-    h.reach_cl(F(T_HANDLE + 0.08), "R", hp_closed + hoff, pole_R(YAW(T_HANDLE + 0.08)), probe_R, root=rf(T_HANDLE + 0.08))
+    h.reach_cl(F(T_DING + 0.07), "R", hp_closed + hoff + Vector((0.9, -1.1, -0.35)), pR(T_DING + 0.07), probe_R, root=rf(T_DING + 0.07))
+    h.reach_cl(F(T_DING + 0.16), "R", hp_closed + hoff + Vector((0.45, -0.55, 0.05)), pR(T_DING + 0.16), probe_R, root=rf(T_DING + 0.16))
+    h.reach_cl(F(T_HANDLE + 0.08), "R", hp_closed + hoff, pR(T_HANDLE + 0.08), probe_R, root=rf(T_HANDLE + 0.08))
     ev("handle", T_HANDLE + 0.08)
     th_open = R(-102)
     t = T_DOOR0
@@ -391,7 +419,7 @@ def build(w=270, h_=480, samples=6):
         hinge.rotation_euler = (0, 0, th)
         hinge.keyframe_insert("rotation_euler", frame=F(t))
         if t <= last_hand_t:
-            h.reach_cl(F(t), "R", handle_pos(th) + hoff, pole_R(YAW(t)), probe_R, its=1, root=rf(t))
+            h.reach_cl(F(t), "R", handle_pos(th) + hoff, pR(t), probe_R, its=1, root=rf(t))
         t += 1.0 / 30
     hinge.rotation_euler = (0, 0, th_open * 1.02)
     hinge.keyframe_insert("rotation_euler", frame=F(T_DOOR1 + 0.1))
@@ -400,60 +428,102 @@ def build(w=270, h_=480, samples=6):
     ev("door", T_DOOR0, t1=T_DOOR1)
     ev("door_stop", T_DOOR1 + 0.08)
 
-    # ---------------- the bag bursts open: one kernel pops out and bounces to rest on the plate, in front of the bag
-    an.krot(flap, F(T_KSHOW - 0.12), (0, 0, 0))
-    an.krot(flap, F(T_KSHOW + 0.08), (R(-125), 0, 0))
+    # ---------------- the bag bursts open and collapses; one kernel springs up inside it
+    an.krot(flap, F(T_KSHOW - 0.10), (0, 0, 0))
+    an.krot(flap, F(T_KSHOW + 0.10), (R(-125), 0, 0))
+    ev("swoop", T_KSHOW)
+    for tt, sc3 in ((T_KSHOW, (1.08, 1.3, 1.38)), (T_KSHOW + 0.12, (1.04, 1.1, 0.95)), (T_KSHOW + 0.28, BAG_COLLAPSED)):
+        bag.scale = sc3
+        bag.location = (PLATE_C.x, BAG_Y, PLATE_C.z + 0.5 * sc3[2])
+        bag.keyframe_insert("scale", frame=F(tt))
+        bag.keyframe_insert("location", frame=F(tt))
+    bag_c_rest = Vector((PLATE_C.x, BAG_Y, PLATE_C.z + 0.5 * BAG_COLLAPSED[2]))
     k = an.kernel("kernel", scale=0.30, sub=2, mat_idx=0)
-    mouth = Vector((PLATE_C.x, BAG_Y, PLATE_C.z + 1.38 + 0.02))
-    K0 = Vector((PLATE_C.x + 0.05, PLATE_C.y - 0.45, PLATE_C.z + 0.16))
+    k.location = (0, 0, 0.10)                        # constraint offset: the kernel rides inside the bag
+    cA = k.constraints.new("COPY_LOCATION")
+    cA.target = bag
+    cA.use_offset = True
     an.kvis(k, 1, False)
-    an.kvis(k, F(T_KSHOW), True)
-    flight = [
-        (T_KSHOW, mouth, 0.05, (0, 0, 0)),
-        (T_KSHOW + 0.08, mouth + Vector((0, -0.06, 0.08)), 0.33, (R(40), R(10), 0)),
-        (T_KSHOW + 0.20, Vector((PLATE_C.x + 0.02, (BAG_Y + K0.y) / 2, 4.74)), 0.30, (R(130), R(30), R(20))),
-        (T_KLAND, K0, 0.30, (R(260), R(50), R(40))),
-        (T_KLAND + 0.12, K0 + Vector((0, 0, 0.26)), 0.30, (R(300), R(60), R(50))),
-        (T_KLAND + 0.23, K0, 0.30, (R(330), R(70), R(60))),
-        (T_KLAND + 0.30, K0 + Vector((0, 0, 0.08)), 0.30, (R(340), R(70), R(60))),
-        (T_KLAND + 0.37, K0, 0.30, (R(345), R(70), R(60))),
-    ]
-    for t, pos, sc_, rot in flight:
-        an.kloc(k, F(t), pos)
-        an.kscale(k, F(t), sc_)
-        an.krot(k, F(t), rot)
-    ev("kernel_pop", T_KSHOW)
-    for tt in (T_KLAND, T_KLAND + 0.23, T_KLAND + 0.37):
+    an.kvis(k, F(T_KSHOW + 0.18), True)
+    for tt, z, sc_ in ((T_KSHOW + 0.18, 0.10, 0.05), (T_KSHOW + 0.28, 0.58, 0.33), (T_KSHOW + 0.40, 0.36, 0.30),
+                       (T_KSHOW + 0.48, 0.42, 0.30), (T_KSHOW + 0.55, 0.36, 0.30)):
+        an.kloc(k, F(tt), (0, 0, z))
+        an.kscale(k, F(tt), sc_)
+    ev("kernel_pop", T_KSHOW + 0.22)
+    for tt in (T_KSHOW + 0.40, T_KSHOW + 0.55):
         ev("tick", tt)
-    seat, hopen = an.HAND_SEAT["R"], an.HAND_OPEN["R"]
-    gpt, gbase = h.grip_point("R", seat)
+
+    # ---------------- he takes hold of the whole bag and pulls it out of the microwave
+    hand_on_bag = bag_c_rest + Vector((0.28, -0.40, 0.10))          # hand centre on the bag's front face
+    h.reach_cl(F(T_BAGREACH), "R", hand_on_bag + Vector((0.55, -0.45, 0.10)), pR(T_BAGREACH), probe_R, root=rf(T_BAGREACH))
+    h.reach_cl(F(T_GRAB), "R", hand_on_bag, pR(T_GRAB), probe_R, root=rf(T_GRAB))
+    ev("grab", T_GRAB)
+    ev("rustle", T_GRAB, t1=T_BAGOUT)
+    hv = Vector(hand_on_bag) - bag_c_rest                           # hand relative to the bag centre while holding it
+    c = bag.constraints.new("COPY_LOCATION")
+    c.target = probe_R
+    c.use_offset = True
+    sc.frame_set(F(T_GRAB))
+    hp = Vector(probe_R.matrix_world.translation)
+    c.influence = 0.0
+    c.keyframe_insert("influence", frame=F(T_GRAB) - 1)
+    c.influence = 1.0
+    c.keyframe_insert("influence", frame=F(T_GRAB))
+    bag.location = bag_c_rest
+    bag.keyframe_insert("location", frame=F(T_GRAB) - 1)
+    bag.location = bag_c_rest - hp
+    bag.keyframe_insert("location", frame=F(T_GRAB))
+    for fc in bs.fcurves(bag.animation_data.action):               # smooth inflation/deflation; hard switch at the grab
+        for kp in fc.keyframe_points:
+            kp.interpolation = "LINEAR"
+            if fc.data_path == "location" and abs(kp.co[0] - (F(T_GRAB) - 1)) < 0.5:
+                kp.interpolation = "CONSTANT"
+    c.influence = 1.0
+    carry_c = Vector((-1.45, 1.05, 3.00))
+    wps = [(T_GRAB, bag_c_rest), (T_GRAB + 0.20, bag_c_rest + Vector((0.0, -0.12, 0.22))),
+           (T_GRAB + 0.40, Vector((-2.15, 2.05, 3.95))), (T_BAGOUT, carry_c)]
+
+    def bag_path(tt):
+        for (ta, Pa), (tb, Pb) in zip(wps, wps[1:]):
+            if ta <= tt <= tb:
+                return Pa + (Pb - Pa) * smooth((tt - ta) / (tb - ta))
+        return wps[-1][1]
+
+    t = T_GRAB + 0.04
+    while t <= T_BAGOUT + 0.001:
+        h.reach_cl(F(t), "R", bag_path(t) + hv, pR(t), probe_R, its=1, root=rf(t))
+        t += 0.04
+    # he holds it at his chest while turning to the camera and while the other hand picks; lowers it as he presents the kernel
+    c_low = Vector((-1.5, 1.30, 2.65))
+    t = T_BAGOUT + 0.05
+    while t <= T_SNATCH + 0.6:
+        u = smooth((t - (T_GRIP + 0.25)) / (T_LIFT - T_GRIP - 0.25)) if t > T_GRIP + 0.25 else 0.0
+        h.reach_cl(F(t), "R", carry_c + (c_low - carry_c) * u + hv, pR(t), probe_R, its=1, root=rf(t))
+        t += 0.05
+
+    # ---------------- other hand: reaches into the bag and picks out the one kernel (cupped from above)
+    seat, hopen = an.HAND_SEAT["L"], an.HAND_OPEN["L"]
+    gpt, gbase = h.grip_point("L", seat)
     cB = k.constraints.new("COPY_LOCATION")
     cB.target = gpt
     cB.influence = 0.0
     cB.keyframe_insert("influence", frame=F(T_GRIP) - 1)
     cB.influence = 1.0
     cB.keyframe_insert("influence", frame=F(T_GRIP))
-
-    # ---------------- he faces the microwave and picks the kernel out: the hand comes down onto it from above
-    d = Vector((0.0, -0.10, -1.0)).normalized()     # pocket faces DOWN onto the kernel
+    d = Vector((0.0, -0.10, -1.0)).normalized()
+    h.fk(F(T_PRE - 0.30), ["LArm", "LForeArm"], [ARMD["L"], [(LAT, -8)]])
 
     def grip_cl(tt, G, od, its=2):
-        """Place the grip point on G using the evaluated scene (accounts for torso lean/squash/turn)."""
-        Gt = Vector(G)
-        pl = pole_R(YAW(tt))
-        for _ in range(its):
-            h.grip(F(tt), "R", Gt, seat, od, pole=pl, root=rf(tt), open_local=hopen)
-            sc.frame_set(F(tt))
-            Gt = Gt + (Vector(G) - Vector(gpt.matrix_world.translation))
-        h.grip(F(tt), "R", Gt, seat, od, pole=pl, root=rf(tt), open_local=hopen)
+        h.grip_cl(F(tt), "L", G, seat, od, gpt, pL(tt), root=rf(tt), open_local=hopen, its=its)
 
-    # pass 1: find the pocket's REAL opening direction at the grip pose (the forearm twist can't point it exactly down)
-    grip_cl(T_GRIP, K0, d, its=3)
+    sc.frame_set(F(T_GRIP) - 1)
+    K0 = Vector(k.matrix_world.translation)
+    grip_cl(T_GRIP, K0, d, its=3)                    # pass 1: learn the pocket's real opening direction
     sc.frame_set(F(T_GRIP))
     O = (gbase.matrix_world.to_3x3() @ Vector(hopen)).normalized()
-    # pass 2: translate the hand straight along that axis for the whole final approach so no rim grazes the kernel
-    Wa = K0 - O * 0.60                                # start of the straight run-in
-    Gs = Wa + Vector((0.30, -0.55, 0.25))             # comes in from in front of the opening, above and to the right
+    Wa = K0 - O * 0.60                                # start of the straight run-in along that axis
+    Gs = Wa + Vector((-0.30, -0.55, 0.25))
+    grip_cl(T_PRE - 0.14, Gs + Vector((-0.75, -0.25, -0.15)), O)   # swing the hand out wide first, around his body
     n = int((T_GRIP - T_PRE) * FPS / 2)
     for i in range(n + 1):
         u = i / n
@@ -463,11 +533,11 @@ def build(w=270, h_=480, samples=6):
         G = G + (K0 - Wa) * s2 if u > 0.50 else G
         grip_cl(T_PRE + (T_GRIP - T_PRE) * u, G, O)
     ev("grip", T_GRIP)
-    # back out along the same axis, then straighten up and turn to the camera; the pocket rolls to face up
-    G_hold = Vector((-1.35, 1.10, 4.55))
-    d_up = Vector((0.15, -0.10, 1.0)).normalized()
+    # back out along the same axis, straighten up, and present it palm-up
+    G_hold = Vector((-2.05, 1.10, 4.50))
+    d_up = Vector((-0.10, -0.10, 1.0)).normalized()
     Wb = K0 - O * 0.55
-    P1 = Vector((K0.x + 0.15, 2.35, 4.05))
+    P1 = Vector((K0.x - 0.15, 1.75, 4.30))
     t0 = T_GRIP + 0.07
     grip_cl(t0, K0, O)
     nl = int((T_LIFT - t0) * FPS / 2)
@@ -483,12 +553,13 @@ def build(w=270, h_=480, samples=6):
         grip_cl(t0 + (T_LIFT - t0) * u, G, (O * (1 - so) + d_up * so).normalized())
     for tt in (T_SNATCH - 0.1, T_SNATCH + 0.02):
         grip_cl(tt, G_hold, d_up)
-    h.fk(F(T_SNATCH + 0.55), ["RArm", "RForeArm"], [ARMD["R"], [(LAT, -8)]])
+    h.fk(F(T_SNATCH + 0.55), ["LArm", "LForeArm"], [ARMD["L"], [(LAT, -8)]])
 
-    # ---------------- head and face: watches the microwave, looks down into it, then at the kernel; savours it; sad
+    # ---------------- head and face
     for t, ang, pit in ((0.0, 0, 0), (T_TURN1, -26, 0), (1.75, -26, 0), (1.95, -4, 0), (2.10, -4, 0), (2.30, -52, 0),
-                        (T_TURNM1, 12, 4), (T_DOOR0, 12, 8), (T_LEAN, 6, 16), (T_GRIP, 0, 20), (T_BACK0 + 0.1, 0, 10),
-                        (T_BACK1 - 0.2, 0, 0), (T_LIFT - 0.1, 0, -9), (T_SNATCH - 0.05, 0, -12)):
+                        (T_TURNM1, 12, 2), (T_DOOR0, 12, 3), (T_KSHOW + 0.2, 14, 4), (T_GRAB, 10, 6), (T_BAGOUT, -10, 6),
+                        (T_BACK1, 0, 8), (T_PRE, 0, 10), (T_GRIP, 0, 14), (T_GRIP + 0.3, 0, 4), (T_LIFT - 0.1, 0, -9),
+                        (T_SNATCH - 0.05, 0, -12)):
         h.fk(F(t), ["Head"], [[(UP, ang), (LAT, pit)]])
     h.face(F(T_LIFT - 0.1), "closed")
 
@@ -567,11 +638,13 @@ def build(w=270, h_=480, samples=6):
     an.key_cam(cam, F(T_WALK1), (-2.9, -6.0, 3.4), (-0.7, 2.2, 3.6), lens=29)
     an.key_cam(cam, F(T_TURN1 + 0.5), (-4.6, -8.3, 4.9), (-1.9, 2.4, 3.9), lens=32)
     an.key_cam(cam, F(T_TURNM1), (-4.6, -8.3, 4.9), (-1.9, 2.4, 3.9), lens=32)
-    an.key_cam(cam, F(T_DOOR1), (-6.1, -6.4, 5.8), (-2.5, 2.9, 3.9), lens=34)
-    an.key_cam(cam, F(T_PRE), (-6.2, -5.0, 6.1), (-2.55, 3.0, 3.8), lens=38)
-    an.key_cam(cam, F(T_GRIP + 0.12), (-6.2, -5.0, 6.1), (-2.55, 3.0, 3.8), lens=38)
-    an.key_cam(cam, F(T_BACK1), (-4.4, -5.4, 4.7), (-1.7, 1.6, 4.1), lens=38)
-    an.key_cam(cam, F(T_LIFT), (-3.4, -5.4, 4.8), (-1.5, 1.3, 4.3), lens=38)
+    an.key_cam(cam, F(T_DOOR1), (-6.1, -6.4, 5.8), (-1.9, 2.9, 3.9), lens=31)
+    an.key_cam(cam, F(T_GRAB), (-6.0, -5.4, 5.4), (-1.9, 3.0, 3.8), lens=32)
+    an.key_cam(cam, F(T_BAGOUT), (-5.0, -6.2, 5.0), (-1.7, 2.0, 3.8), lens=34)
+    an.key_cam(cam, F(T_BACK1), (-3.8, -6.4, 4.8), (-1.7, 1.4, 4.0), lens=36)
+    an.key_cam(cam, F(T_PRE), (-3.4, -5.2, 4.9), (-1.6, 1.3, 3.9), lens=42)
+    an.key_cam(cam, F(T_GRIP + 0.15), (-3.4, -5.2, 4.9), (-1.6, 1.3, 3.9), lens=42)
+    an.key_cam(cam, F(T_LIFT), (-3.4, -5.4, 4.8), (-1.6, 1.2, 4.3), lens=38)
     an.key_cam(cam, F(T_SNATCH - 0.15), (-3.4, -6.0, 5.1), (-0.5, 1.2, 5.0), lens=30)
     an.key_cam(cam, F(T_END), (-3.8, -7.4, 5.2), (-1.5, 1.8, 5.2), lens=32)
     an.shake_cam(cam, 1, NF, 0.03, seed=11, hz_scale=0.45)   # barely-there handheld drift

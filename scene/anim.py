@@ -120,8 +120,8 @@ def kvis_tree(root, f, visible):
 # ------------------------------------------------------------------- hero
 # Measured on the supplied hand mesh (hand-bone local frame): where a ~0.3-scale kernel sits just touching the
 # hand's concave side (cupped, no clipping), and the direction that spot opens toward.
-HAND_SEAT = {"R": Vector((0.12, 0.04, -0.186))}
-HAND_OPEN = {"R": Vector((0.40, 0.0, -0.92)).normalized()}
+HAND_SEAT = {"R": Vector((0.12, 0.04, -0.186)), "L": Vector((-0.27, 0.15, -0.07))}
+HAND_OPEN = {"R": Vector((0.40, 0.0, -0.92)).normalized(), "L": Vector((-0.77, 0.15, -0.62)).normalized()}
 
 
 class Hero:
@@ -274,16 +274,106 @@ class Hero:
         qu, qf, _, _ = self._solve(side, target, pole, root, open_dir)
         self._key_arm(frame, side, qu, qf)
 
-    def reach_cl(self, frame, side, target, pole, probe, its=2, root=None):
-        """Closed-loop reach: key the arm, evaluate the real scene (torso lean etc.), and correct the wrist target
-        until the hand `probe` empty lands on `target`."""
-        T = Vector(target)
+    def _body_cache(self):
+        if getattr(self, "_bc", None):
+            return self._bc
+        arm_mesh = {}
+        for side in "RL":
+            name = self.bones[side + "Hand"]
+            best, bn = None, 0
+            for o in bpy.data.objects:
+                if o.type != "MESH" or name not in o.vertex_groups:
+                    continue
+                gi = o.vertex_groups[name].index
+                c = sum(1 for v in o.data.vertices if any(g.group == gi and g.weight > 0.6 for g in v.groups))
+                if c > bn:
+                    best, bn = o, c
+            arm_mesh[side] = best
+        self._bc = {"torso": bpy.data.objects["Object_49"], "head": bpy.data.objects["Object_64"], "arm": arm_mesh}
+        return self._bc
+
+    def pen_score(self, side, thr=0.25):
+        """How far (total) the arm mesh pokes into his own torso/head beyond the ~0.21 the sleeve naturally overlaps."""
+        from mathutils.bvhtree import BVHTree
+        bc = self._body_cache()
+        dg = bpy.context.evaluated_depsgraph_get()
+        trees = []
+        for key in ("torso", "head"):
+            e = bc[key].evaluated_get(dg)
+            me = e.to_mesh()
+            trees.append(BVHTree.FromPolygons([e.matrix_world @ v.co for v in me.vertices], [tuple(p.vertices) for p in me.polygons]))
+            e.to_mesh_clear()
+        e = bc["arm"][side].evaluated_get(dg)
+        me = e.to_mesh()
+        W = [e.matrix_world @ v.co for v in me.vertices]
+        e.to_mesh_clear()
+        score = 0.0
+        for p in W:
+            for tr in trees:
+                loc, nrm, idx, dist = tr.find_nearest(p)
+                if loc is not None and (p - loc).dot(nrm) < 0 and dist > thr:
+                    score += dist - thr
+        return score
+
+    def pick_pole(self, frame, side, base_pole, apply_fn, axis=None, cands=(0, 30, -30, 60, -60, 95, -95, 135, -135, 180)):
+        """Try rotating the elbow direction about the shoulder-wrist axis until the arm stops cutting into the body."""
         sc = bpy.context.scene
-        for _ in range(its):
-            self.reach(frame, side, T, pole, root)
+        best = None
+        for a in cands:
+            p = Vector(base_pole)
+            if a and axis is not None:
+                p = Matrix.Rotation(math.radians(a), 3, Vector(axis)) @ p
+            apply_fn(p)
             sc.frame_set(frame)
-            T = T + (Vector(target) - Vector(probe.matrix_world.translation))
-        self.reach(frame, side, T, pole, root)
+            sc_ = self.pen_score(side)
+            if best is None or sc_ < best[0] - 1e-6:
+                best = (sc_, Vector(p))
+            if sc_ < 0.02:
+                break
+        apply_fn(best[1])
+        return best
+
+    def _shoulder_axis(self, side, T, root=None):
+        up = next(b for b in self.arm.pose.bones if b.name == self.bones[side + "Arm"])
+        S = self._root_matrix(root) @ up.bone.head_local
+        return (Vector(T) - S).normalized()
+
+    def reach_cl(self, frame, side, target, pole, probe, its=2, root=None, avoid=True):
+        """Closed-loop reach: key the arm, evaluate the real scene (torso lean etc.), correct the wrist target until
+        the hand `probe` empty lands on `target`, and (avoid=True) swing the elbow so the arm doesn't cut into the body."""
+        T0 = Vector(target)
+        sc = bpy.context.scene
+
+        def apply(p):
+            T = Vector(T0)
+            for _ in range(its):
+                self.reach(frame, side, T, p, root)
+                sc.frame_set(frame)
+                T = T + (T0 - Vector(probe.matrix_world.translation))
+            self.reach(frame, side, T, p, root)
+
+        if avoid:
+            self.pick_pole(frame, side, pole, apply, self._shoulder_axis(side, T0, root))
+        else:
+            apply(pole)
+
+    def grip_cl(self, frame, side, G, local_pt, open_dir, gpt, pole, root=None, open_local=(0, 0, -1), its=2, avoid=True):
+        """Closed-loop grip: grip point -> G, pocket along open_dir, elbow swung clear of his body."""
+        G = Vector(G)
+        sc = bpy.context.scene
+
+        def apply(p):
+            Gt = Vector(G)
+            for _ in range(its):
+                self.grip(frame, side, Gt, local_pt, open_dir, pole=p, root=root, open_local=open_local)
+                sc.frame_set(frame)
+                Gt = Gt + (G - Vector(gpt.matrix_world.translation))
+            self.grip(frame, side, Gt, local_pt, open_dir, pole=p, root=root, open_local=open_local)
+
+        if avoid:
+            self.pick_pole(frame, side, pole, apply, self._shoulder_axis(side, G, root))
+        else:
+            apply(pole)
 
     def grip(self, frame, side, grip_target, local_pt, open_dir, pole=(0, 0.25, -1.0), root=None, open_local=(0, 0, -1)):
         """Place the hand so its grip point (hand-local `local_pt`, just outside the pocket mouth) lands on
