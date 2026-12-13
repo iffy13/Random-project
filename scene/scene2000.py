@@ -22,7 +22,7 @@ import anim as an
 import build_scene as bs
 
 FPS = 100                       # 5 s = 500 frames
-T_END = 6.95
+T_END = 7.30
 NF = int(round(T_END * FPS))
 R = math.radians
 EVENTS = []
@@ -50,16 +50,16 @@ T_WALK0, T_WALK1 = 0.0, 0.85          # walks in
 T_TURN1 = 1.25                        # settles, faces the camera
 T_MW_ON, T_DING = 1.35, 2.45          # microwave runs, dings
 T_TURNM0, T_TURNM1 = 2.05, 2.50       # turns his body to face the microwave
-T_HANDLE = 2.55                       # hand takes the door handle
-T_DOOR0, T_DOOR1 = 2.70, 3.22         # door swings open
-T_KSHOW = 2.95                        # the bag bursts open and collapses; one kernel springs up inside it
-T_BAGREACH, T_GRAB = 3.20, 3.45       # he reaches in and takes hold of the whole bag
-T_BAGOUT = 3.95                       # bag is out of the microwave and held at his chest
-T_BACK0, T_BACK1 = 3.85, 4.45         # turns back to the camera holding the bag
-T_PRE, T_GRIP = 4.40, 5.00            # other hand reaches in and picks the one kernel from inside the bag
-T_LIFT = 5.70                         # presents it palm-up
-T_SNATCH = 6.02                       # pigeon plucks it upward
-T_SAD = 6.14
+T_HANDLE = 2.62                       # hand takes the door handle
+T_DOOR0, T_DOOR1 = 2.74, 3.26         # door swings open
+T_KSHOW = 3.02                        # the bag bursts open and collapses; one kernel springs up inside it
+T_BAGREACH, T_GRAB = 3.28, 3.52       # he reaches in and takes hold of the whole bag
+T_BAGOUT = 4.10                       # bag is out of the microwave and held in front of him
+T_BACK0, T_BACK1 = 3.95, 4.45         # turns back to the camera holding the bag
+T_PRE, T_GRIP = 4.75, 5.35            # other hand reaches into the bag and picks the one kernel (after the turn is done)
+T_LIFT = 6.05                         # presents it palm-up
+T_SNATCH = 6.37                       # pigeon plucks it upward
+T_SAD = 6.49
 
 # --------------------------------------------------------------- geometry
 HERO_STOP = Vector((float(os.environ.get("HERO_X", -0.7)), float(os.environ.get("HERO_Y", 2.15)), 0.0))
@@ -92,14 +92,22 @@ def YAW(t):
     return R(-15)
 
 
+def _pole(yaw, side_sign):
+    """Elbow direction for either arm: down and a little back/outward, in the hero's own frame. (Pointing it straight
+    'out to the side' degenerates when the arm swings through that direction and the elbow flips.)"""
+    fwd = (math.sin(yaw), -math.cos(yaw))
+    left = (math.cos(yaw), math.sin(yaw))
+    return (-0.6 * fwd[0] + 0.85 * side_sign * left[0], -0.6 * fwd[1] + 0.85 * side_sign * left[1], -1.0)
+
+
 def pole_L(yaw):
-    """Elbow of his right (screen-left) arm points out to his right and down."""
-    return (-math.cos(yaw), -math.sin(yaw), -1.2)
+    """Elbow of his right (screen-left) arm."""
+    return _pole(yaw, -1)
 
 
 def pole_R(yaw):
-    """Elbow of his left (screen-right) arm points out to his left and down, whatever way he faces."""
-    return (math.cos(yaw), math.sin(yaw), -1.2)
+    """Elbow of his left (screen-right) arm."""
+    return _pole(yaw, +1)
 
 
 # ------------------------------------------------------------- microwave
@@ -329,7 +337,7 @@ def build(w=270, h_=480, samples=6):
     for k_ in range(2):
         h.reach(F(1.70 + 0.17 * k_), "R", chin + Vector((0, 0, -0.09)), pole=(0.5, -0.1, -1))
         h.reach(F(1.78 + 0.17 * k_), "R", chin, pole=(0.5, -0.1, -1))
-    h.reach(F(1.98), "R", Vector((-0.45, 1.8, 3.0)), pole=(0.4, 0.2, -1))
+    h.reach(F(2.22), "R", Vector((-0.45, 1.8, 3.0)), pole=(0.4, 0.2, -1))
     for t in (1.1, 1.95, 3.7):
         blink(h, t, "deadpan")
     body_acting(h)                         # torso keys go in BEFORE any hand placement so the closed-loop solves see them
@@ -406,10 +414,9 @@ def build(w=270, h_=480, samples=6):
     hp_closed = handle_pos(0.0)
     hoff = Vector((0.04, -0.12, 0.0))              # hand centre sits just in front of the handle
     h.fk(F(T_DING - 0.1), ["RArm", "RForeArm"], [ARMD["R"], [(LAT, -8)]])
-    h.reach_cl(F(T_DING + 0.07), "R", hp_closed + hoff + Vector((0.9, -1.1, -0.35)), pR(T_DING + 0.07), probe_R, root=rf(T_DING + 0.07))
-    h.reach_cl(F(T_DING + 0.16), "R", hp_closed + hoff + Vector((0.45, -0.55, 0.05)), pR(T_DING + 0.16), probe_R, root=rf(T_DING + 0.16))
-    h.reach_cl(F(T_HANDLE + 0.08), "R", hp_closed + hoff, pR(T_HANDLE + 0.08), probe_R, root=rf(T_HANDLE + 0.08))
-    ev("handle", T_HANDLE + 0.08)
+    h.reach_cl(F(T_DING + 0.14), "R", hp_closed + hoff + Vector((0.0, -0.20, -0.75)), pR(T_DING + 0.14), probe_R, root=rf(T_DING + 0.14))
+    h.reach_cl(F(T_HANDLE + 0.10), "R", hp_closed + hoff, pR(T_HANDLE + 0.10), probe_R, root=rf(T_HANDLE + 0.10))
+    ev("handle", T_HANDLE + 0.10)
     th_open = R(-102)
     t = T_DOOR0
     last_hand_t = T_DOOR0 + 0.40
@@ -481,7 +488,7 @@ def build(w=270, h_=480, samples=6):
     c.influence = 1.0
     carry_c = Vector((-1.45, 1.05, 3.00))
     wps = [(T_GRAB, bag_c_rest), (T_GRAB + 0.20, bag_c_rest + Vector((0.0, -0.12, 0.22))),
-           (T_GRAB + 0.40, Vector((-2.15, 2.05, 3.95))), (T_BAGOUT, carry_c)]
+           (T_GRAB + 0.40, Vector((-2.15, 2.05, 3.95))), (T_GRAB + 0.58, Vector((-2.35, 1.45, 3.70))), (T_BAGOUT, carry_c)]
 
     def bag_path(tt):
         for (ta, Pa), (tb, Pb) in zip(wps, wps[1:]):
@@ -511,7 +518,7 @@ def build(w=270, h_=480, samples=6):
     cB.influence = 1.0
     cB.keyframe_insert("influence", frame=F(T_GRIP))
     d = Vector((0.0, -0.10, -1.0)).normalized()
-    h.fk(F(T_PRE - 0.30), ["LArm", "LForeArm"], [ARMD["L"], [(LAT, -8)]])
+    h.fk(F(T_PRE - 0.55), ["LArm", "LForeArm"], [ARMD["L"], [(LAT, -8)]])
 
     def grip_cl(tt, G, od, its=2):
         h.grip_cl(F(tt), "L", G, seat, od, gpt, pL(tt), root=rf(tt), open_local=hopen, its=its)
@@ -523,7 +530,14 @@ def build(w=270, h_=480, samples=6):
     O = (gbase.matrix_world.to_3x3() @ Vector(hopen)).normalized()
     Wa = K0 - O * 0.60                                # start of the straight run-in along that axis
     Gs = Wa + Vector((-0.30, -0.55, 0.25))
-    grip_cl(T_PRE - 0.14, Gs + Vector((-0.75, -0.25, -0.15)), O)   # swing the hand out wide first, around his body
+    # swing the hand out to his side at hip height first (outside his body), then in toward the bag
+    yaw_f = YAW(T_PRE)
+    right = Vector((-math.cos(yaw_f), -math.sin(yaw_f), 0.0))
+    fwd_f = Vector((math.sin(yaw_f), -math.cos(yaw_f), 0.0))
+    shoulder_L = Vector((HERO_STOP.x, HERO_STOP.y, 3.5)) + right * 0.95
+    out_pt = shoulder_L + right * 0.60 + fwd_f * 0.60 + Vector((0, 0, -0.75))
+    grip_cl(T_PRE - 0.30, out_pt, O)
+    grip_cl(T_PRE - 0.18, Gs + Vector((-0.55, -0.20, -0.10)), O)
     n = int((T_GRIP - T_PRE) * FPS / 2)
     for i in range(n + 1):
         u = i / n
@@ -534,10 +548,10 @@ def build(w=270, h_=480, samples=6):
         grip_cl(T_PRE + (T_GRIP - T_PRE) * u, G, O)
     ev("grip", T_GRIP)
     # back out along the same axis, straighten up, and present it palm-up
-    G_hold = Vector((-2.05, 1.10, 4.50))
+    G_hold = Vector((-1.60, 1.20, 4.30))
     d_up = Vector((-0.10, -0.10, 1.0)).normalized()
     Wb = K0 - O * 0.55
-    P1 = Vector((K0.x - 0.15, 1.75, 4.30))
+    P1 = Vector((K0.x - 0.10, 1.60, 4.10))
     t0 = T_GRIP + 0.07
     grip_cl(t0, K0, O)
     nl = int((T_LIFT - t0) * FPS / 2)
@@ -647,6 +661,7 @@ def build(w=270, h_=480, samples=6):
     an.key_cam(cam, F(T_LIFT), (-3.4, -5.4, 4.8), (-1.6, 1.2, 4.3), lens=38)
     an.key_cam(cam, F(T_SNATCH - 0.15), (-3.4, -6.0, 5.1), (-0.5, 1.2, 5.0), lens=30)
     an.key_cam(cam, F(T_END), (-3.8, -7.4, 5.2), (-1.5, 1.8, 5.2), lens=32)
+    print("quaternion sign flips repaired:", an.fix_rotation_keys(h.arm), "| speed-limit passes:", an.limit_arm_speed(h.arm, max_deg=4.0, iters=600, skip=((F(T_DOOR0 + 0.04), F(T_DOOR0 + 0.46)),)))
     an.shake_cam(cam, 1, NF, 0.03, seed=11, hz_scale=0.45)   # barely-there handheld drift
     sc.render.fps, sc.render.fps_base = FPS, 1.0     # the glTF/FBX importers reset the scene to 24 fps
     sc.frame_start, sc.frame_end = 1, NF

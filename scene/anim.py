@@ -137,6 +137,11 @@ class Hero:
         self.rel = self.root.matrix_world.inverted() @ self.arm.matrix_world      # rig relative to the hero root
         self.M_stop = self.root.matrix_world.copy() @ self.rel                      # rig in world, at the stop pose
         self.arms_down = arms_down
+        self._phi_prev = {}
+        self._pole_prev = {}
+        self._tw_u = {}
+        self._tw_f = {}
+        self._stop_yaw = rot_z
         self.bones = {}
         import re
         cx = (self.arm.matrix_world @ next(b for b in self.arm.pose.bones if "Hips" in b.name).head).x
@@ -210,9 +215,30 @@ class Hero:
         loc, yaw = root
         return Matrix.Translation(Vector(loc)) @ Euler((0, 0, yaw)).to_matrix().to_4x4() @ self.rel
 
+    def _yaw_of(self, root):
+        return root[1] if root is not None else self._stop_yaw
+
+    def _twist_continuous(self, store, key, B):
+        """Choose the twist about the bone's own Y axis that keeps this key closest to the previous one."""
+        prev = store.get(key)
+        if prev is None:
+            store[key] = B.to_quaternion()
+            return B
+        best, tau = None, 0
+        for k in range(-180, 181, 5):
+            Bt = B @ Matrix.Rotation(math.radians(k), 3, Vector((0, 1, 0)))
+            ang = abs(Bt.to_quaternion().dot(prev))
+            sc_ = ang - 0.0004 * abs(k)
+            if best is None or sc_ > best:
+                best, tau = sc_, k
+        Bt = B @ Matrix.Rotation(math.radians(tau), 3, Vector((0, 1, 0)))
+        store[key] = Bt.to_quaternion()
+        return Bt
+
     def _solve(self, side, target, pole=(0, 0.25, -1.0), root=None, open_dir=None, open_local=(0, 0, -1)):
-        """Two-bone IK solve for the wrist at `target` (world). If open_dir is given, twist the forearm so the
-        hand pocket's opening direction (hand-local `open_local`) points along it.
+        """Two-bone IK solve for the wrist at `target` (world). Each bone is swung via a forward pivot direction (no
+        flip near the antipode of its rest direction) and twisted to stay continuous with the previous key. If open_dir
+        is given, the forearm twist makes the hand pocket's opening (hand-local `open_local`) point along it.
         Returns (quat_upper, quat_fore, R_hand_world, wrist_target_used)."""
         arm = self.arm
         up = next(b for b in arm.pose.bones if b.name == self.bones[side + "Arm"])
@@ -220,6 +246,14 @@ class Hero:
         hd = next(b for b in arm.pose.bones if b.name == self.bones[side + "Hand"])
         mw = self._root_matrix(root)
         rot_w = mw.to_quaternion().to_matrix()
+        yaw = self._yaw_of(root)
+        fwd = Vector((math.sin(yaw), -math.cos(yaw), 0.0))
+
+        def swing(rest_dir, target_dir):
+            r1 = Vector(rest_dir).rotation_difference(fwd).to_matrix()
+            r2 = fwd.rotation_difference(Vector(target_dir)).to_matrix()
+            return r2 @ r1
+
         S = mw @ up.bone.head_local
         E0 = mw @ up.bone.tail_local
         W0 = mw @ fo.bone.tail_local
@@ -237,29 +271,39 @@ class Hero:
         p = p - u * p.dot(u)
         p = p.normalized() if p.length > 1e-6 else Vector((0, 0, -1))
         E = S + u * a + p * h
+        # upper arm
         Cr_u = rot_w @ up.bone.matrix_local.to_3x3().normalized()
-        R_u = (Cr_u @ Vector((0, 1, 0))).rotation_difference((E - S).normalized()).to_matrix()
-        Cd_u = R_u @ Cr_u
-        B_u = Cr_u.inverted() @ Cd_u
+        Cd_u = swing(Cr_u @ Vector((0, 1, 0)), (E - S).normalized()) @ Cr_u
+        B_u = self._twist_continuous(self._tw_u, side, Cr_u.inverted() @ Cd_u)
+        Cd_u = Cr_u @ B_u
+        # forearm
         Cr_f = rot_w @ fo.bone.matrix_local.to_3x3().normalized()
         Rrel = Cr_u.inverted() @ Cr_f
-        R_f = (Cr_f @ Vector((0, 1, 0))).rotation_difference((T - E).normalized()).to_matrix()
-        Cd_f = R_f @ Cr_f
-        B_f = Rrel.inverted() @ Cd_u.inverted() @ Cd_f
+        Cd_f = swing(Cr_f @ Vector((0, 1, 0)), (T - E).normalized()) @ Cr_f
         Cr_h = rot_w @ hd.bone.matrix_local.to_3x3().normalized()
         base_hand = Cr_f.inverted() @ Cr_h
         phi = 0.0
         if open_dir is not None:
             od = Vector(open_dir).normalized()
             ol = Vector(open_local)
-            best = -2.0
+            scores = []
             for k in range(0, 360, 3):
                 ry = Matrix.Rotation(math.radians(k), 3, Vector((0, 1, 0)))
-                score = ((Cd_f @ ry @ base_hand) @ ol).dot(od)
-                if score > best:
-                    best, phi = score, k
-            B_f = B_f @ Matrix.Rotation(math.radians(phi), 3, Vector((0, 1, 0)))
-        R_hand = Cd_f @ Matrix.Rotation(math.radians(phi), 3, Vector((0, 1, 0))) @ base_hand
+                scores.append((((Cd_f @ ry @ base_hand) @ ol).dot(od), k))
+            top = max(sc_ for sc_, _ in scores)
+            prev = self._phi_prev.get(side)
+            if prev is None:
+                phi = max(scores)[1]
+            else:   # among near-best twists, take the one closest to the previous key's twist (no 360 spins)
+                near = [k for sc_, k in scores if sc_ >= top - 0.03]
+                phi = min(near, key=lambda k: min(abs(k - prev), 360 - abs(k - prev)))
+            self._phi_prev[side] = phi
+            Cd_f = Cd_f @ Matrix.Rotation(math.radians(phi), 3, Vector((0, 1, 0)))
+        B_f = Rrel.inverted() @ Cd_u.inverted() @ Cd_f
+        if open_dir is None:
+            B_f = self._twist_continuous(self._tw_f, side, B_f)
+            Cd_f = Cd_u @ Rrel @ B_f
+        R_hand = Cd_f @ base_hand
         return B_u.to_quaternion(), B_f.to_quaternion(), R_hand, T
 
     def _key_arm(self, frame, side, qu, qf):
@@ -315,11 +359,14 @@ class Hero:
                     score += dist - thr
         return score
 
-    def pick_pole(self, frame, side, base_pole, apply_fn, axis=None, cands=(0, 30, -30, 60, -60, 95, -95, 135, -135, 180)):
-        """Try rotating the elbow direction about the shoulder-wrist axis until the arm stops cutting into the body."""
+    def pick_pole(self, frame, side, base_pole, apply_fn, axis=None, step=6):
+        """Swing the elbow about the shoulder-wrist axis until the arm stops cutting into the body, but never jump
+        more than +-12 degrees from the previous key's elbow angle (a flip would sweep the arm through him)."""
         sc = bpy.context.scene
+        prev = self._pole_prev.get(side, 0)
         best = None
-        for a in cands:
+        for d in (0, step, -step, 2 * step, -2 * step):
+            a = prev + d
             p = Vector(base_pole)
             if a and axis is not None:
                 p = Matrix.Rotation(math.radians(a), 3, Vector(axis)) @ p
@@ -327,10 +374,11 @@ class Hero:
             sc.frame_set(frame)
             sc_ = self.pen_score(side)
             if best is None or sc_ < best[0] - 1e-6:
-                best = (sc_, Vector(p))
+                best = (sc_, Vector(p), a)
             if sc_ < 0.02:
                 break
         apply_fn(best[1])
+        self._pole_prev[side] = best[2]
         return best
 
     def _shoulder_axis(self, side, T, root=None):
@@ -580,3 +628,100 @@ def rig_microwave():
     glass.inputs["Emission Color"].default_value = (1.0, 0.82, 0.45, 1)
     glass.inputs["Emission Strength"].default_value = 0.0
     return h, glass.inputs["Emission Strength"], cb.inputs["Emission Strength"]
+
+
+def fix_rotation_keys(arm, max_step_deg=10.0, linear_bones=("Arm_", "ForeArm_", "Hand_")):
+    """Make every pose-bone quaternion curve well-behaved: consistent sign in time order (no flips that make a
+    limb spin the long way) and extra keys along the shortest rotation path wherever two keys are far apart."""
+    from mathutils import Quaternion
+    act = arm.animation_data.action
+    curves = {}
+    for fc in bs.fcurves(act):
+        if fc.data_path.endswith(".rotation_quaternion"):
+            curves.setdefault(fc.data_path.split('"')[1], {})[fc.array_index] = fc
+    fixed = 0
+    for name, d in curves.items():
+        if len(d) < 4:
+            continue
+        vals = {}
+        for idx in range(4):
+            for kp in d[idx].keyframe_points:
+                vals.setdefault(int(round(kp.co[0])), [0.0] * 4)[idx] = kp.co[1]
+        seq, prev = [], None
+        for f in sorted(vals):
+            q = Quaternion(vals[f])
+            q.normalize()
+            if prev is not None and q.dot(prev) < 0:
+                q = Quaternion((-q.w, -q.x, -q.y, -q.z))
+                fixed += 1
+            seq.append((f, q))
+            prev = q
+        res = {seq[0][0]: seq[0][1]}
+        for (fa, qa), (fb, qb) in zip(seq, seq[1:]):
+            ang = math.degrees(2 * math.acos(min(1.0, abs(qa.dot(qb)))))
+            n = min(int(math.ceil(ang / max_step_deg)) - 1, fb - fa - 1)
+            for i in range(1, n + 1):
+                u = i / (n + 1)
+                res[int(round(fa + (fb - fa) * u))] = qa.slerp(qb, u)
+            res[fb] = qb
+        lin = any(k in name for k in linear_bones)
+        for idx in range(4):
+            fc = d[idx]
+            fc.keyframe_points.clear()
+            for f in sorted(res):
+                q = res[f]
+                kp = fc.keyframe_points.insert(f, (q.w, q.x, q.y, q.z)[idx], options={"FAST"})
+                kp.interpolation = "LINEAR" if lin else "BEZIER"
+            fc.update()
+    return fixed
+
+
+def limit_arm_speed(arm, max_deg=7.0, iters=200, bones=("Arm_", "ForeArm_", "Hand_"), skip=()):
+    """Safety net: resample the arm bones every frame and diffuse any step faster than max_deg per frame into its
+    neighbours (a spike becomes a short smooth sweep instead of a snap). `skip` = (frame_a, frame_b) ranges left
+    untouched where the hand must track something tightly."""
+    from mathutils import Quaternion
+    act = arm.animation_data.action
+    curves = {}
+    for fc in bs.fcurves(act):
+        if fc.data_path.endswith(".rotation_quaternion"):
+            nm = fc.data_path.split('"')[1]
+            if any(k in nm for k in bones) and "Index" not in nm:
+                curves.setdefault(nm, {})[fc.array_index] = fc
+    total = 0
+    for nm, d in curves.items():
+        if len(d) < 4:
+            continue
+        f0 = int(min(kp.co[0] for kp in d[0].keyframe_points))
+        f1 = int(max(kp.co[0] for kp in d[0].keyframe_points))
+        qs, prev = [], None
+        for f in range(f0, f1 + 1):
+            q = Quaternion([d[i].evaluate(f) for i in range(4)])
+            q.normalize()
+            if prev is not None and q.dot(prev) < 0:
+                q = Quaternion((-q.w, -q.x, -q.y, -q.z))
+            qs.append(q)
+            prev = q
+
+        def step(i):
+            return math.degrees(2 * math.acos(min(1.0, abs(qs[i].dot(qs[i + 1])))))
+
+        for _ in range(iters):
+            worst = [i for i in range(len(qs) - 1) if step(i) > max_deg]
+            if not worst:
+                break
+            new = list(qs)
+            for i in worst:
+                for j in (i, i + 1):
+                    if 0 < j < len(qs) - 1 and not any(a <= f0 + j <= b for a, b in skip):
+                        new[j] = qs[j - 1].slerp(qs[j + 1], 0.5)
+            qs = new
+            total += 1
+        for idx in range(4):
+            fc = d[idx]
+            fc.keyframe_points.clear()
+            for k, f in enumerate(range(f0, f1 + 1)):
+                kp = fc.keyframe_points.insert(f, (qs[k].w, qs[k].x, qs[k].y, qs[k].z)[idx], options={"FAST"})
+                kp.interpolation = "LINEAR"
+            fc.update()
+    return total
