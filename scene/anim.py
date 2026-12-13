@@ -197,6 +197,12 @@ class Hero:
             pb.keyframe_insert("rotation_quaternion", frame=frame)
             prev_posed, prev_rest = Cd, Cr
 
+    def scale_key(self, frame, key, sc):
+        """Keyframe a pose-bone scale (bone-local axes; Y runs along the bone) for squash & stretch."""
+        pb = next(b for b in self.arm.pose.bones if b.name == self.bones[key])
+        pb.scale = sc
+        pb.keyframe_insert("scale", frame=frame)
+
     def _root_matrix(self, root):
         """World matrix of the rig for a given hero root pose root=(loc, yaw) (None = stop pose)."""
         if root is None:

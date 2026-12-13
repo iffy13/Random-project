@@ -170,25 +170,40 @@ UP = (0, 0, 1)
 FWD = (0, 1, 0)
 
 
-def walk(h, t0, t1, yaw_key, period=0.46, A=30.0, K=46.0, Aa=16.0):
-    """FK walk cycle sampled 8x per cycle; returns foot-contact times."""
+def walk(h, t0, t1, yaw_key=None, period=0.42, A=40.0, K=62.0, Aa=52.0, lean=11.0):
+    """Cartoon 'rubber' walk: big leg and arm swing, forward lean, torso roll/yaw, head counter-motion, and
+    squash & stretch on every footfall; arms lag behind the torso (overlap). Returns foot-contact times."""
     contacts = []
-    n = int((t1 - t0) / (period / 8)) + 1
+    steps_per_cycle = 16
+    n = int((t1 - t0) / (period / steps_per_cycle)) + 2
     for i in range(n + 1):
-        t = min(t1, t0 + i * period / 8)
+        t = min(t1, t0 + i * period / steps_per_cycle)
         ph = (t - t0) / period
+        f = F(t)
         for side, off in (("R", 0.0), ("L", 0.5)):
             phi = (ph + off) % 1.0
             th = -A * math.sin(2 * math.pi * phi)
             pp = (phi - 0.75) % 1.0
             knee = K * math.sin(math.pi * pp / 0.5) if pp < 0.5 else 0.0
             foot = -(th + knee) * 0.75
-            h.fk(F(t), [side + "UpLeg", side + "Leg", side + "Foot"],
-                 [[(LAT, th)], [(LAT, knee)], [(LAT, foot)]])
-            sw = (Aa * math.sin(2 * math.pi * phi)) * (1 if side == "R" else -1)
+            h.fk(f, [side + "UpLeg", side + "Leg", side + "Foot"], [[(LAT, th)], [(LAT, knee)], [(LAT, foot)]])
+            # arms lag the legs by ~0.1 cycle and overshoot (follow-through)
+            pa = (ph + off - 0.10) % 1.0
+            sw = Aa * (math.sin(2 * math.pi * pa) + 0.18 * math.sin(4 * math.pi * pa + 0.6)) * (1 if side == "R" else -1)
+            out = 22 + 10 * abs(math.sin(2 * math.pi * pa))                     # arms fling outward as they swing
             sd = h.sd[side]
-            h.fk(F(t), [side + "Arm", side + "ForeArm"],
-                 [[(FWD, sd * h.arms_down), (LAT, -sw)], [(LAT, -16)]])
+            elbow = -(30 + 24 * max(0.0, math.sin(2 * math.pi * (pa + 0.25))))
+            h.fk(f, [side + "Arm", side + "ForeArm"], [[(FWD, sd * (h.arms_down + out)), (LAT, -sw)], [(LAT, elbow)]])
+        # torso: lean, roll toward the planted foot, yaw against the legs; head counter-rotates and bobs
+        roll = 8.0 * math.sin(2 * math.pi * ph)
+        yaw = 12.0 * math.sin(2 * math.pi * ph + 0.3)
+        bob = abs(math.cos(2 * math.pi * ph))
+        h.fk(f, ["Spine"], [[(LAT, lean), (FWD, roll), (UP, yaw)]])
+        h.fk(f, ["Spine2"], [[(LAT, 3.0), (FWD, -roll * 0.5), (UP, -yaw * 0.5)]])
+        h.fk(f, ["Head"], [[(UP, -yaw * 0.9 - 26 * 0), (FWD, -roll * 0.8), (LAT, -lean * 0.6 + 7 * (1 - bob))]])
+        # squash on contact (ph near 0 and 0.5), stretch while airborne/passing
+        sq = math.cos(4 * math.pi * ph)            # +1 at contact, -1 at the passing apex
+        h.scale_key(f, "Spine", (1 + 0.07 * sq, 1 - 0.10 * sq, 1 + 0.07 * sq))
     t = t0
     while t < t1:
         contacts.append(t)
@@ -214,21 +229,28 @@ def build(w=270, h_=480, samples=6):
     contacts = walk(h, T_WALK0, T_WALK1, None)
     for c in contacts:
         ev("step", c + 0.05)
-    # settle: legs and arms back to a relaxed stance
+    # settle with a little bounce (overshoot), then relax everything
+    for tt, k_ in ((T_WALK1 + 0.04, 0.88), (T_WALK1 + 0.11, 1.05), (T_WALK1 + 0.2, 1.0)):
+        h.scale_key(F(tt), "Spine", (2 - k_, k_, 2 - k_))
+    for tt in (T_WALK1 + 0.2,):
+        h.fk(F(tt), ["Spine"], [[]])
+        h.fk(F(tt), ["Spine2"], [[]])
+    # legs and arms back to a relaxed stance
     for s in "RL":
         h.fk(F(T_WALK1 + 0.2), [s + "UpLeg", s + "Leg", s + "Foot"], [[], [], []])
         h.fk(F(T_WALK1 + 0.2), [s + "Arm", s + "ForeArm"], [ARMD[s], [(LAT, -8)]])
-    # ---------------- root: walks in from the right facing -x, then turns toward the camera
+    # ---------------- root: walks in from the right facing -x with a springy bob and side sway
     x0 = HERO_STOP.x + 3.8
     root = h.root
     keys = []
-    nstep = 60
+    nstep = 160
     for i in range(nstep + 1):
         t = T_WALK0 + (T_WALK1 - T_WALK0) * i / nstep
         u = smooth(i / nstep) * 0.35 + (i / nstep) * 0.65   # eases to a stop
-        ph = (t - T_WALK0) / 0.46
-        bob = 0.07 * abs(math.cos(2 * math.pi * ph))
-        keys.append((t, (lerp(x0, HERO_STOP.x, u), HERO_STOP.y, bob), R(-90)))
+        ph = (t - T_WALK0) / 0.42
+        bob = 0.20 * abs(math.cos(2 * math.pi * ph)) * (1 - smooth((t - (T_WALK1 - 0.25)) / 0.25))
+        sway = 0.10 * math.sin(2 * math.pi * ph) * (1 - smooth((t - (T_WALK1 - 0.25)) / 0.25))
+        keys.append((t, (lerp(x0, HERO_STOP.x, u), HERO_STOP.y + sway, bob), R(-90) + R(6) * math.sin(2 * math.pi * ph)))
     for t, loc, yaw in keys:
         an.kloc(root, F(t), loc)
         an.krot(root, F(t), (0, 0, yaw))
@@ -535,7 +557,9 @@ def build(w=270, h_=480, samples=6):
 
     # ---------------- camera: slow dolly, calm
     cam = bs.add_camera((0, 0, 0), (0, 0, 1), lens=32)
-    an.key_cam(cam, 1, (-4.6, -8.3, 4.9), (-1.9, 2.4, 3.9), lens=32)
+    an.key_cam(cam, 1, (-1.6, -4.3, 2.2), (0.9, 2.2, 3.1), lens=24)
+    an.key_cam(cam, F(T_WALK1), (-2.4, -4.6, 2.5), (-0.6, 2.2, 3.4), lens=26)
+    an.key_cam(cam, F(T_TURN1 + 0.3), (-4.6, -8.3, 4.9), (-1.9, 2.4, 3.9), lens=32)
     an.key_cam(cam, F(T_FACE0), (-4.3, -7.8, 4.9), (-1.8, 2.3, 3.95), lens=32)
     an.key_cam(cam, F(T_PRE), (-3.7, -5.4, 4.7), (-1.35, 1.4, 4.0), lens=40)
     an.key_cam(cam, F(T_LIFT), (-3.5, -5.2, 4.8), (-1.2, 1.2, 4.4), lens=40)
