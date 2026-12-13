@@ -430,7 +430,7 @@ def _pigeon_body_mat():
     return m
 
 
-def build_pigeon_fbx(height=1.75, with_kernel=True, path=None):
+def build_pigeon_fbx(height=1.75, with_kernel=True, path=None, beak_length=2.6, beak_width=1.7):
     """Stylised pigeon from the supplied Golyb.fbx, recoloured in a bright toy-plastic palette.
 
     Parts stay separate objects (wings, eyes, beak, feet) so they can be animated.
@@ -443,6 +443,19 @@ def build_pigeon_fbx(height=1.75, with_kernel=True, path=None):
     if dup is not None and dup not in before:
         bpy.data.objects.remove(dup, do_unlink=True)
     new = [o for o in bpy.data.objects if o not in before]
+    bpy.context.view_layer.update()
+    # The supplied beak is a tiny nub: stretch it forward (-Y) and thicken it about its base.
+    pivot = Vector((0.0, -0.033, 0.0745))
+    for nm in ("polySurface55", "polySurface56"):
+        o = bpy.data.objects.get(nm)
+        if o is None:
+            continue
+        mw, inv = o.matrix_world.copy(), o.matrix_world.inverted()
+        for v in o.data.vertices:
+            w = mw @ v.co
+            d = w - pivot
+            v.co = inv @ (pivot + Vector((d.x * beak_width, d.y * beak_length, d.z * beak_width)))
+        o.data.update()
     wrapper = empty("Pigeon")
     model = empty("PigeonModel")
     model.parent = wrapper
@@ -459,9 +472,9 @@ def build_pigeon_fbx(height=1.75, with_kernel=True, path=None):
         "lambert7": mat("pg_toes", (0.80, 0.22, 0.30), 0.4),
         "lambert8": mat("pg_wing", (0.60, 0.63, 0.72), 0.42),
         "lambert9": mat("pg_dark", (0.07, 0.08, 0.11), 0.45),
-        "lambert11": mat("pg_beak", (0.45, 0.40, 0.38), 0.35),
-        "lambert12": mat("pg_cere", (0.96, 0.96, 0.94), 0.35),
-        "lambert13": mat("pg_beaktip", (0.10, 0.10, 0.11), 0.35),
+        "lambert11": mat("pg_beak", (0.95, 0.66, 0.20), 0.3),
+        "lambert12": mat("pg_cere", (1.0, 0.82, 0.50), 0.3),
+        "lambert13": mat("pg_beaktip", (0.60, 0.36, 0.10), 0.3),
         "phongE1": mat("pg_eye", (1.0, 0.42, 0.03), 0.15, 0.0, 0.8),
         "phongE2": mat("pg_pupil", (0.0, 0.0, 0.0), 0.1, 0.0, 0.8),
     }
@@ -477,7 +490,7 @@ def build_pigeon_fbx(height=1.75, with_kernel=True, path=None):
     if with_kernel:
         corn = mat("kernel", (0.99, 0.95, 0.82), 0.7)
         corn2 = mat("kernel_y", (0.97, 0.82, 0.32), 0.7)
-        ty, tz = -0.04 * model.scale[0], 0.074 * model.scale[0]  # beak tip
+        ty, tz = (-0.033 - 0.006 * beak_length) * model.scale[0], 0.0745 * model.scale[0]  # beak tip
         for i, (dx, dy, dz, r, m) in enumerate([
             (0, -0.07, -0.04, 0.11, corn), (0.08, -0.06, 0.02, 0.08, corn2), (-0.07, -0.06, 0.02, 0.08, corn),
             (0.01, -0.11, 0.05, 0.07, corn2), (0.0, -0.03, -0.10, 0.07, corn), (-0.06, -0.11, -0.04, 0.06, corn2),
