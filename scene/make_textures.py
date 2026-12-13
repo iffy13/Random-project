@@ -1,6 +1,6 @@
 """Generate the small textures the hero needs (face, shirt print). Run: python3 scene/make_textures.py"""
 import os
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageOps
 
 OUT = os.path.join(os.path.dirname(__file__), "assets")
 os.makedirs(OUT, exist_ok=True)
@@ -38,6 +38,35 @@ def face_scream():
     save(im, "face_scream.png", (W, H))
 
 
+def hero_scream_diffuse():
+    """Copy of the hero's own diffuse map with the face square repainted as a scream (same layout as the smile)."""
+    src = os.path.join(OUT, "hero", "diffuse.png")
+    im = Image.open(src).convert("RGB")
+    X0, Y0, N = 895, 0, 128  # face square in the 1024x512 map
+    k = 8
+    sq = Image.new("RGB", (N * k, N * k), (229, 228, 223))
+    d = ImageDraw.Draw(sq)
+    ink = (14, 14, 14)
+    for cx in (53, 73):  # wide-open eyes where the smile's eyes are
+        d.ellipse([(cx - 5.5) * k, 29 * k, (cx + 5.5) * k, 53 * k], fill=ink)
+        d.ellipse([(cx - 2.2) * k, 36 * k, (cx + 2.2) * k, 43 * k], fill=(240, 240, 238))
+    d.line([(46 * k, 22 * k), (60 * k, 26 * k)], fill=ink, width=3 * k)  # raised brows
+    d.line([(66 * k, 26 * k), (80 * k, 22 * k)], fill=ink, width=3 * k)
+    d.ellipse([52 * k, 66 * k, 76 * k, 104 * k], fill=(35, 12, 14))  # open mouth
+    d.ellipse([55 * k, 88 * k, 73 * k, 101 * k], fill=(176, 62, 72))  # tongue
+    im.paste(sq.resize((N, N), Image.LANCZOS), (X0, Y0))
+    # the GLB embeds this atlas flipped vertically relative to the PNG in the Sketchfab zip
+    ImageOps.flip(im).save(os.path.join(OUT, "hero", "diffuse_scream.png"))
+
+
+def face_scream_opaque():
+    """Scream face on an opaque skin-coloured square, used as a decal over the model's baked-in smile."""
+    base = Image.open(os.path.join(OUT, "face_scream.png")).convert("RGBA")
+    bg = Image.new("RGBA", base.size, (236, 236, 233, 255))
+    bg.alpha_composite(base)
+    bg.convert("RGB").save(os.path.join(OUT, "face_scream_opaque.png"))
+
+
 def shirt_front():
     """Blue shirt centre panel (0.78 wide x 2.0 tall) with a black motorbike print."""
     W, H = 390, 1000
@@ -66,5 +95,7 @@ def shirt_front():
 if __name__ == "__main__":
     face_smile()
     face_scream()
+    face_scream_opaque()
+    hero_scream_diffuse()
     shirt_front()
     print("textures written to", OUT)

@@ -243,6 +243,105 @@ def build_hero(face="smile"):
     return root
 
 
+def _head_bone(arm):
+    return next(b for b in arm.pose.bones if "Head_" in b.name and "Top" not in b.name)
+
+
+def rot_bone(arm, name_part, axis, deg):
+    """Rotate a pose bone by `deg` about a WORLD axis (robust to the rig's odd bone rolls)."""
+    from mathutils import Matrix
+    pb = next(b for b in arm.pose.bones if name_part in b.name)
+    pb.rotation_mode = "QUATERNION"
+    m = (arm.matrix_world.to_quaternion().to_matrix() @ pb.bone.matrix_local.to_3x3().normalized())
+    r = Matrix.Rotation(math.radians(deg), 3, Vector(axis))
+    pb.rotation_quaternion = (m.inverted() @ r @ m).to_quaternion()
+    return pb
+
+
+def build_hero_glb(path=None, scale=100.0, arms_down=24):
+    """Import the supplied rigged Roblox Bacon avatar (Sketchfab, CC-BY-4.0, see CREDITS.md).
+
+    Returns the wrapper empty "Hero" (move/rotate this). The armature is reachable as hero["arm"] name.
+    The file ships with a baked Mixamo walk; we drop it and pose the rig ourselves.
+    """
+    path = path or os.path.join(ASSETS, "hero", "roblox_bacon_rigged.glb")
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=path)
+    for o in [o for o in bpy.data.objects if o not in before and o.name.startswith("Icosphere")]:
+        bpy.data.objects.remove(o, do_unlink=True)  # importer's bone-shape helper sphere
+    new = [o for o in bpy.data.objects if o not in before]
+    wrapper = empty("Hero")
+    model = empty("HeroModel")
+    model.parent = wrapper
+    model.scale = (scale,) * 3
+    model.rotation_euler = (0, 0, math.pi)  # the file's front faces +Y; we want it facing the camera (-Y)
+    for o in [o for o in new if o.parent is None]:
+        o.parent = model
+    arm = next(o for o in new if o.type == "ARMATURE")
+    arm.animation_data.action = None
+    for pb in arm.pose.bones:  # clear the leftover walk pose -> true rest pose
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = (1, 0, 0, 0)
+        pb.location = (0, 0, 0)
+        pb.scale = (1, 1, 1)
+    bpy.context.view_layer.update()
+    # centre the model on the origin, feet on z=0
+    hips = arm.matrix_world @ next(b for b in arm.pose.bones if "Hips" in b.name).head
+    meshes = [o for o in new if o.type == "MESH"]
+    dg = bpy.context.evaluated_depsgraph_get()
+    zmin = min(min((o.evaluated_get(dg).matrix_world @ v.co).z for v in o.evaluated_get(dg).to_mesh().vertices) for o in meshes)
+    model.location = (-hips.x, -hips.y, -zmin)
+    bpy.context.view_layer.update()
+    # arms from A-pose toward the body (left/right named by side of the body they are on)
+    cx = (arm.matrix_world @ next(b for b in arm.pose.bones if "Hips" in b.name).head).x
+    for pb in arm.pose.bones:
+        if pb.name.startswith("mixamorig:") and ("LeftArm_" in pb.name or "RightArm_" in pb.name):
+            side = 1 if (arm.matrix_world @ pb.head).x > cx else -1
+            rot_bone(arm, pb.name, (0, 1, 0), side * arms_down)
+    bpy.context.view_layer.update()
+    wrapper["armature"] = arm.name
+    setup_face_mix(wrapper)
+    return wrapper
+
+
+def setup_face_mix(hero):
+    """Blend the model's smile texture with a scream copy. Keyframe hero_face_mix: 0 = smile, 1 = scream."""
+    mat_ = bpy.data.materials["Scene_-_Root"]
+    nt = mat_.node_tree
+    bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    tex_a = bsdf.inputs["Base Color"].links[0].from_node  # the diffuse map (other image nodes feed spec/roughness)
+    tex_b = nt.nodes.new("ShaderNodeTexImage")
+    tex_b.image = bpy.data.images.load(os.path.join(ASSETS, "hero", "diffuse_scream.png"))
+    tex_b.image.colorspace_settings.name = tex_a.image.colorspace_settings.name
+    tex_b.interpolation = tex_a.interpolation
+    tex_b.extension = tex_a.extension
+    for l in list(tex_a.inputs["Vector"].links):
+        nt.links.new(l.from_socket, tex_b.inputs["Vector"])
+    mix = nt.nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    mix.name = "FaceMix"
+    nt.links.new(tex_a.outputs["Color"], mix.inputs[6])  # RGBA "A"
+    nt.links.new(tex_b.outputs["Color"], mix.inputs[7])  # RGBA "B"
+    nt.links.new(mix.outputs[2], bsdf.inputs["Base Color"])  # RGBA result
+    mix.inputs[0].default_value = 0.0
+    # the spec/roughness maps bake in the smile (ghosting when the face changes): use flat plastic values instead
+    for name in ("Specular Tint", "Roughness"):
+        for l in list(bsdf.inputs[name].links):
+            nt.links.remove(l)
+    bsdf.inputs["Roughness"].default_value = 0.85
+    bsdf.inputs["Metallic"].default_value = 0.0
+    bsdf.inputs["Specular IOR Level"].default_value = 0.0
+    bsdf.inputs["Specular Tint"].default_value = (1, 1, 1, 1)
+    return mix
+
+
+def set_face(hero, f):
+    """f=0 smile, f=1 scream (use .keyframe_insert on the returned socket for animation)."""
+    mix = bpy.data.materials["Scene_-_Root"].node_tree.nodes["FaceMix"]
+    mix.inputs[0].default_value = f
+    return mix.inputs[0]
+
+
 # ----------------------------------------------------------------- pigeon
 def build_pigeon(with_kernel=True):
     root = empty("Pigeon")

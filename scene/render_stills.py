@@ -17,7 +17,7 @@ bs.setup_world_and_lights()
 bs.build_room(table=(which != "char"))
 
 if which == "char":
-    hero = bs.build_hero("smile")
+    hero = bs.build_hero_glb()
     hero.location = (0, -1.0, 0)
     hero.rotation_euler = (0, 0, math.radians(-25))  # 3/4 turn like the reference
     pig = bs.build_pigeon(with_kernel=False)
@@ -25,7 +25,8 @@ if which == "char":
     pig.rotation_euler = (0, 0, math.radians(20))
     bs.add_camera((0.4, -12.0, 4.4), (0.2, -1.5, 2.9), lens=42)
 else:  # hook frame: pigeon close with kernel, hero screaming behind it
-    hero = bs.build_hero("scream")
+    hero = bs.build_hero_glb()
+    bs.set_face(hero, 1.0)
     hero.location = (1.2, 2.0, 0)
     hero.rotation_euler = (0, 0, math.radians(8))
     pig = bs.build_pigeon(with_kernel=True)
