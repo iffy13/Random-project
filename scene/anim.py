@@ -5,7 +5,7 @@ import random
 
 import bpy
 import bmesh
-from mathutils import Matrix, Vector
+from mathutils import Euler, Matrix, Vector
 
 import build_scene as bs
 
@@ -118,6 +118,12 @@ def kvis_tree(root, f, visible):
 
 
 # ------------------------------------------------------------------- hero
+# Measured on the supplied hand mesh (hand-bone local frame): where a ~0.3-scale kernel sits just touching the
+# hand's concave side (cupped, no clipping), and the direction that spot opens toward.
+HAND_SEAT = {"R": Vector((0.12, 0.04, -0.186))}
+HAND_OPEN = {"R": Vector((0.40, 0.0, -0.92)).normalized()}
+
+
 class Hero:
     """Wrapper around the imported rig with side-aware pose keyframing."""
 
@@ -191,17 +197,23 @@ class Hero:
             pb.keyframe_insert("rotation_quaternion", frame=frame)
             prev_posed, prev_rest = Cd, Cr
 
-    def reach(self, frame, side, target, pole=(0, 0.25, -1.0)):
-        """Keyframe a 2-bone IK reach: the wrist goes to world `target` (clamped to arm length).
+    def _root_matrix(self, root):
+        """World matrix of the rig for a given hero root pose root=(loc, yaw) (None = stop pose)."""
+        if root is None:
+            return self.M_stop
+        loc, yaw = root
+        return Matrix.Translation(Vector(loc)) @ Euler((0, 0, yaw)).to_matrix().to_4x4() @ self.rel
 
-        Works in world space and keys both the upper-arm and forearm pose bones at `frame`.
-        """
+    def _solve(self, side, target, pole=(0, 0.25, -1.0), root=None, open_dir=None, open_local=(0, 0, -1)):
+        """Two-bone IK solve for the wrist at `target` (world). If open_dir is given, twist the forearm so the
+        hand pocket's opening direction (hand-local `open_local`) points along it.
+        Returns (quat_upper, quat_fore, R_hand_world, wrist_target_used)."""
         arm = self.arm
         up = next(b for b in arm.pose.bones if b.name == self.bones[side + "Arm"])
         fo = next(b for b in arm.pose.bones if b.name == self.bones[side + "ForeArm"])
-        mw = self.M_stop
+        hd = next(b for b in arm.pose.bones if b.name == self.bones[side + "Hand"])
+        mw = self._root_matrix(root)
         rot_w = mw.to_quaternion().to_matrix()
-        # joint positions at rest, carried to the hero's stop-pose world transform
         S = mw @ up.bone.head_local
         E0 = mw @ up.bone.tail_local
         W0 = mw @ fo.bone.tail_local
@@ -216,24 +228,67 @@ class Hero:
         a = (L1 * L1 - L2 * L2 + d * d) / (2 * d)
         h = math.sqrt(max(L1 * L1 - a * a, 1e-6))
         p = Vector(pole)
-        p = (p - u * p.dot(u))
+        p = p - u * p.dot(u)
         p = p.normalized() if p.length > 1e-6 else Vector((0, 0, -1))
         E = S + u * a + p * h
-        # upper arm
         Cr_u = rot_w @ up.bone.matrix_local.to_3x3().normalized()
         R_u = (Cr_u @ Vector((0, 1, 0))).rotation_difference((E - S).normalized()).to_matrix()
         Cd_u = R_u @ Cr_u
-        up.rotation_mode = "QUATERNION"
-        up.rotation_quaternion = (Cr_u.inverted() @ Cd_u).to_quaternion()
-        up.keyframe_insert("rotation_quaternion", frame=frame)
-        # forearm (child of the upper arm: account for the parent's posed orientation)
+        B_u = Cr_u.inverted() @ Cd_u
         Cr_f = rot_w @ fo.bone.matrix_local.to_3x3().normalized()
         Rrel = Cr_u.inverted() @ Cr_f
         R_f = (Cr_f @ Vector((0, 1, 0))).rotation_difference((T - E).normalized()).to_matrix()
         Cd_f = R_f @ Cr_f
-        fo.rotation_mode = "QUATERNION"
-        fo.rotation_quaternion = (Rrel.inverted() @ Cd_u.inverted() @ Cd_f).to_quaternion()
-        fo.keyframe_insert("rotation_quaternion", frame=frame)
+        B_f = Rrel.inverted() @ Cd_u.inverted() @ Cd_f
+        Cr_h = rot_w @ hd.bone.matrix_local.to_3x3().normalized()
+        base_hand = Cr_f.inverted() @ Cr_h
+        phi = 0.0
+        if open_dir is not None:
+            od = Vector(open_dir).normalized()
+            ol = Vector(open_local)
+            best = -2.0
+            for k in range(0, 360, 3):
+                ry = Matrix.Rotation(math.radians(k), 3, Vector((0, 1, 0)))
+                score = ((Cd_f @ ry @ base_hand) @ ol).dot(od)
+                if score > best:
+                    best, phi = score, k
+            B_f = B_f @ Matrix.Rotation(math.radians(phi), 3, Vector((0, 1, 0)))
+        R_hand = Cd_f @ Matrix.Rotation(math.radians(phi), 3, Vector((0, 1, 0))) @ base_hand
+        return B_u.to_quaternion(), B_f.to_quaternion(), R_hand, T
+
+    def _key_arm(self, frame, side, qu, qf):
+        for key, q in ((side + "Arm", qu), (side + "ForeArm", qf)):
+            pb = next(b for b in self.arm.pose.bones if b.name == self.bones[key])
+            pb.rotation_mode = "QUATERNION"
+            pb.rotation_quaternion = q
+            pb.keyframe_insert("rotation_quaternion", frame=frame)
+
+    def reach(self, frame, side, target, pole=(0, 0.25, -1.0), root=None, open_dir=None):
+        """Keyframe a 2-bone IK reach: the wrist goes to world `target` (clamped to arm length)."""
+        qu, qf, _, _ = self._solve(side, target, pole, root, open_dir)
+        self._key_arm(frame, side, qu, qf)
+
+    def grip(self, frame, side, grip_target, local_pt, open_dir, pole=(0, 0.25, -1.0), root=None, open_local=(0, 0, -1)):
+        """Place the hand so its grip point (hand-local `local_pt`, just outside the pocket mouth) lands on
+        `grip_target` with the pocket opening along `open_dir`. Iterates because the wrist depends on the orientation."""
+        G = Vector(grip_target)
+        T = G - Vector((0, 0, 0.3))
+        for _ in range(6):
+            qu, qf, R_hand, T_used = self._solve(side, T, pole, root, open_dir, open_local)
+            T = G - R_hand @ Vector(local_pt)
+        qu, qf, R_hand, T_used = self._solve(side, T, pole, root, open_dir, open_local)
+        self._key_arm(frame, side, qu, qf)
+        return T_used + R_hand @ Vector(local_pt)      # where the grip point actually ended up
+
+    def grip_point(self, side, local_pt, name="grip"):
+        """Empty that rides on the hand at hand-local `local_pt`; also returns the hand frame empty."""
+        base = bs.empty(f"{name}_{side}_frame")
+        c = base.constraints.new("COPY_TRANSFORMS")
+        c.target = self.arm
+        c.subtarget = self.bones[side + "Hand"]
+        pt = bs.empty(f"{name}_{side}_pt", tuple(local_pt))
+        pt.parent = base
+        return pt, base
 
     def probe(self, side, head_tail=0.8):
         """Empty that rides on the hand bone; read .matrix_world after frame_set to get the hand position."""

@@ -22,7 +22,7 @@ import anim as an
 import build_scene as bs
 
 FPS = 90
-T_END = 5.5
+T_END = 6.7
 NF = int(T_END * FPS)
 R = math.radians
 EVENTS = []
@@ -52,11 +52,13 @@ T_MW_ON, T_DING = 1.35, 2.45          # microwave runs, dings
 T_HANDLE = 2.50                       # hand reaches the handle
 T_DOOR0, T_DOOR1 = 2.68, 3.20         # door swings open
 T_BAG_REACH, T_GRAB = 3.10, 3.38      # hand goes in, grabs the bag
-T_OUT = 3.80                          # bag at his chest
-T_KERNEL0, T_KERNEL1 = 3.90, 4.12     # right hand pulls the kernel out
-T_RAISE = 4.45                        # kernel overhead
-T_SNATCH = 4.75                       # pigeon takes it
-T_SAD = 4.85
+T_OUT = 3.80                          # bag carried at his side
+T_FACE0, T_FACE1 = 3.65, 4.05         # he turns to face the bag; the kernel shows on its mouth
+T_PRE = 4.15                          # right hand starts its approach
+T_GRIP = 4.85                         # kernel seated in the hand's pocket
+T_LIFT = 5.45                         # kernel presented palm-up in front of him
+T_SNATCH = 5.78                       # pigeon plucks it upward
+T_SAD = 5.90
 
 # --------------------------------------------------------------- geometry
 HERO_STOP = Vector((-0.85, 2.15, 0.0))
@@ -69,6 +71,20 @@ PLATE_C = Vector((-2.78, 3.42, 3.43))   # top centre of the turntable
 def handle_pos(theta):
     """World position of the door handle when the door is rotated by theta (radians, negative = open)."""
     return HINGE + Euler((0, 0, theta)).to_matrix() @ Vector((HANDLE_R, -0.13, 0))
+
+
+def YAW(t):
+    """Hero yaw while stationary: faces the camera-left, turns to face the bag, eases back toward the camera."""
+    if t < T_FACE0:
+        return R(-10)
+    if t < T_FACE1:
+        return lerp(R(-10), R(-38), smooth((t - T_FACE0) / (T_FACE1 - T_FACE0)))
+    t_hold = T_GRIP + 0.1
+    if t < t_hold:
+        return R(-38)
+    if t < T_LIFT:
+        return lerp(R(-38), R(-18), smooth((t - t_hold) / (T_LIFT - t_hold)))
+    return R(-18)
 
 
 # ------------------------------------------------------------- microwave
@@ -344,10 +360,17 @@ def build(w=270, h_=480, samples=6):
     carry = Vector((-1.5, 1.3, 3.05))
     h.reach(F(T_GRAB + 0.12), "L", bag_grab + Vector((0.12, -0.30, 0.0)), pole=(-0.3, 0.0, -1))
     h.reach(F((T_GRAB + T_OUT) / 2), "L", Vector((-1.9, 1.7, 3.8)), pole=(-0.3, 0.1, -1))
-    h.reach(F(T_OUT), "L", carry, pole=(-0.2, 0.1, -1))
-    h.reach(F(T_RAISE), "L", carry, pole=(-0.2, 0.1, -1))
+    # carry the bag steadily while he turns to face it (world target, hero root pose per key)
+    t = T_OUT
+    while t <= T_SNATCH + 0.02:
+        h.reach(F(t), "L", carry, pole=(-0.2, 0.1, -1), root=(HERO_STOP, YAW(t)))
+        t += 0.04
     lower = Vector((-1.6, 1.55, 2.5))
-    h.reach(F(T_SNATCH + 0.3), "L", lower, pole=(-0.5, 0.1, -1))
+    t = T_SNATCH + 0.06
+    while t <= T_SNATCH + 0.55:
+        u = smooth((t - T_SNATCH - 0.02) / 0.5)
+        h.reach(F(t), "L", carry + (lower - carry) * u, pole=(-0.4, 0.1, -1), root=(HERO_STOP, YAW(t)))
+        t += 0.04
     # the bag follows the hand from the grab frame on
     probe_L = h.probe("L", 0.85)
     c = bag.constraints.new("COPY_LOCATION")
@@ -355,7 +378,6 @@ def build(w=270, h_=480, samples=6):
     c.use_offset = True
     sc.frame_set(F(T_GRAB))
     hp = Vector(probe_L.matrix_world.translation)
-    bag_world = bag_grab + Vector((0.0, 0.0, 0.0))
     c.influence = 0.0
     c.keyframe_insert("influence", frame=F(T_GRAB) - 1)
     c.influence = 1.0
@@ -369,46 +391,89 @@ def build(w=270, h_=480, samples=6):
         if fc.data_path == "scale":
             for kp in fc.keyframe_points:
                 kp.interpolation = "LINEAR"
-    # bag rustles as it comes out; the bag is a bit shaken by the hand
     ev("rustle", T_GRAB, t1=T_OUT)
 
-    # ---------------- right hand pulls the kernel out of the bag mouth, then raises it
-    sc.frame_set(F(T_KERNEL0))
-    mouth = Vector(bag.matrix_world.translation) + Vector((0, 0, 0.78))
-    h.reach(F(T_OUT - 0.1), "R", Vector((-0.45, 1.7, 3.0)), pole=(0.4, 0.2, -1))
-    h.reach(F(T_KERNEL0), "R", mouth + Vector((0.2, -0.25, 0.05)), pole=(0.5, 0.0, -1))
-    h.reach(F(T_KERNEL1), "R", mouth + Vector((0.08, -0.12, 0.10)), pole=(0.5, 0.0, -1))
-    ev("kernel_pop", T_KERNEL1 - 0.05)
-    over = Vector((-0.55, 1.65, 5.3))
-    h.reach(F(T_KERNEL1 + 0.18), "R", mouth + Vector((0.1, -0.15, 0.55)), pole=(0.5, 0.0, -1))
-    h.reach(F(T_RAISE), "R", over, pole=(0.5, 0.0, -1))
-    h.reach(F(T_SNATCH + 0.05), "R", over, pole=(0.5, 0.0, -1))
-    h.reach(F(T_SNATCH + 0.45), "R", Vector((-0.5, 1.9, 3.6)), pole=(0.5, 0.2, -1))
-    # the bag flap opens as the kernel is pulled
-    an.krot(flap, F(T_KERNEL0 - 0.12), (0, 0, 0))
-    an.krot(flap, F(T_KERNEL0 + 0.1), (R(-125), 0, 0))
-    k = an.kernel("kernel", scale=0.42, sub=2, mat_idx=0)
-    k.location = (0, 0, 0.45)
-    c_h = h.hand_attach(k, "R", 0.9)
-    c_h.use_offset = True
-    an.kvis(k, 1, False)
-    an.kvis(k, F(T_KERNEL0 + 0.06), True)
-    an.kscale(k, F(T_KERNEL0 + 0.05), 0.04)
-    an.kscale(k, F(T_KERNEL1 + 0.05), 0.42)
-    an.const(k)
+    # ---------------- root: turn to face the bag, then ease back toward the camera
+    t = 2.5
+    while t <= T_END + 0.001:
+        an.kloc(root, F(t), (HERO_STOP.x, HERO_STOP.y, 0.0))
+        an.krot(root, F(t), (0, 0, YAW(t)))
+        t += 0.05
 
-    # ---------------- faces: savour it, then lose it
-    h.face(F(T_RAISE - 0.1), "closed")
-    # ---------------- pigeon swoops in and snatches it
+    # ---------------- the bag opens: kernel sits on its mouth
+    an.krot(flap, F(T_FACE1 - 0.25), (0, 0, 0))
+    an.krot(flap, F(T_FACE1 - 0.02), (R(-125), 0, 0))
+    k = an.kernel("kernel", scale=0.30, sub=2, mat_idx=0)
+    k.location = (0, 0, 0.84)                       # resting on the bag mouth (bag centre + offset)
+    cA = k.constraints.new("COPY_LOCATION")
+    cA.target = bag
+    cA.use_offset = True
+    an.kvis(k, 1, False)
+    an.kvis(k, F(T_FACE1), True)
+    an.kscale(k, F(T_FACE1), 0.05)
+    an.kscale(k, F(T_FACE1 + 0.14), 0.33)
+    an.kscale(k, F(T_FACE1 + 0.24), 0.30)
+    ev("kernel_pop", T_FACE1)
+    seat, hopen = an.HAND_SEAT["R"], an.HAND_OPEN["R"]
+    gpt, gbase = h.grip_point("R", seat)
+    cB = k.constraints.new("COPY_LOCATION")
+    cB.target = gpt
+    cB.influence = 0.0
+    cB.keyframe_insert("influence", frame=F(T_GRIP) - 1)
+    cB.influence = 1.0
+    cB.keyframe_insert("influence", frame=F(T_GRIP))
+
+    # ---------------- he faces the popcorn; right hand comes in along the pocket opening and cups it
+    sc.frame_set(F(T_GRIP))
+    K0 = Vector(bag.matrix_world.translation) + Vector((0, 0, 0.84))
+    d = Vector((0.0, -0.10, -1.0)).normalized()     # pocket faces DOWN onto the kernel: the hand comes from above
+    rf = lambda tt: (HERO_STOP, YAW(tt))
+    h.reach(F(T_OUT - 0.12), "R", Vector((-0.45, 1.7, 3.0)), pole=(0.4, 0.2, -1))
+    Gs = K0 + Vector((0.55, 0.15, 0.85))             # starts above and to the right of the kernel
+    W1 = K0 + Vector((0.0, 0.0, 0.50))               # hovers directly above it, then descends onto it
+    n = int((T_GRIP - T_PRE) * FPS / 2)
+    for i in range(n + 1):
+        u = i / n
+        s1 = smooth(min(1.0, u / 0.62))
+        s2 = smooth(max(0.0, (u - 0.55) / 0.45))
+        G = Gs + (W1 - Gs) * s1
+        G = G + (K0 - W1) * s2 if u > 0.55 else G
+        tt = T_PRE + (T_GRIP - T_PRE) * u
+        h.grip(F(tt), "R", G, seat, d, pole=(0.5, 0.0, -1), root=rf(tt), open_local=hopen)
+    ev("grip", T_GRIP)
+    # brief settle, then lift it into a palm-up presentation in front of him (pocket faces up)
+    G_hold = Vector((-0.55, 0.95, 4.55))
+    d_up = Vector((0.15, -0.10, 1.0)).normalized()
+    t0 = T_GRIP + 0.07
+    h.grip(F(t0), "R", K0, seat, d, pole=(0.5, 0.0, -1), root=rf(t0), open_local=hopen)
+    nl = int((T_LIFT - t0) * FPS / 2)
+    for i in range(1, nl + 1):
+        u = i / nl
+        sm = u * u * (3 - 2 * u)
+        tt = t0 + (T_LIFT - t0) * u
+        od = (d * (1 - sm) + d_up * sm).normalized()
+        h.grip(F(tt), "R", K0 + (G_hold - K0) * sm, seat, od, pole=(0.5, 0.0, -1), root=rf(tt), open_local=hopen)
+    for tt in (T_SNATCH - 0.1, T_SNATCH + 0.02):
+        h.grip(F(tt), "R", G_hold, seat, d_up, pole=(0.5, 0.0, -1), root=rf(tt), open_local=hopen)
+    h.reach(F(T_SNATCH + 0.6), "R", Vector((-0.45, 1.75, 3.0)), pole=(0.4, 0.2, -1), root=rf(T_SNATCH + 0.6))
+
+    # ---------------- head and face: looks at the bag, then at the kernel; savours it; then sad
+    for t, ang, pit in ((2.55, -26, 0), (3.2, -22, 4), (3.65, -8, 8), (4.05, 0, 17), (4.7, 0, 16), (T_LIFT - 0.1, 0, -9), (T_SNATCH - 0.05, 0, -12)):
+        h.fk(F(t), ["Head"], [[(UP, ang), (LAT, pit)]])
+    h.face(F(T_LIFT - 0.1), "closed")
+    for t in (3.3, 4.4):
+        blink(h, t, "deadpan")
+
+    # ---------------- pigeon swoops in from the right and plucks the kernel upward out of the open palm
     pg = an.Pigeon(kernel=False)
     sc.frame_set(F(T_SNATCH))
     kpos = Vector(k.matrix_world.translation)
     yaw = R(-90)
     tipl = Vector(pg.tip.location)
-    pitch_s = R(-6)
+    pitch_s = R(8)
     S_root = kpos - Euler((pitch_s, 0, yaw)).to_matrix() @ tipl
-    pts = [(3.85, Vector((9.5, 3.8, 9.0))), (4.30, Vector((4.4, 2.8, 7.0))), (T_SNATCH, S_root),
-           (T_SNATCH + 0.32, Vector((-3.4, 0.9, 8.3))), (T_SNATCH + 0.62, Vector((-10.5, -0.8, 11.0)))]
+    pts = [(T_SNATCH - 0.95, Vector((9.5, 3.0, 9.5))), (T_SNATCH - 0.45, S_root + Vector((3.2, 0.6, 2.2))), (T_SNATCH, S_root),
+           (T_SNATCH + 0.30, S_root + Vector((-0.9, -0.1, 2.4))), (T_SNATCH + 0.65, Vector((-4.8, -0.8, 9.6))), (T_SNATCH + 0.95, Vector((-11.5, -1.6, 12.5)))]
     tans = []
     for i, (t, p) in enumerate(pts):
         if i == 0:
@@ -421,11 +486,11 @@ def build(w=270, h_=480, samples=6):
 
     def pos_at(t):
         for i in range(len(pts) - 1):
-            t0, p0 = pts[i]
-            t1, p1 = pts[i + 1]
-            if t0 <= t <= t1:
-                u = (t - t0) / (t1 - t0)
-                m0, m1 = tans[i] * (t1 - t0), tans[i + 1] * (t1 - t0)
+            t0_, p0 = pts[i]
+            t1_, p1 = pts[i + 1]
+            if t0_ <= t <= t1_:
+                u = (t - t0_) / (t1_ - t0_)
+                m0, m1 = tans[i] * (t1_ - t0_), tans[i + 1] * (t1_ - t0_)
                 h00, h10, h01, h11 = 2 * u ** 3 - 3 * u ** 2 + 1, u ** 3 - 2 * u ** 2 + u, -2 * u ** 3 + 3 * u ** 2, u ** 3 - u ** 2
                 return h00 * p0 + h10 * m0 + h01 * p1 + h11 * m1
         return pts[-1][1]
@@ -433,7 +498,6 @@ def build(w=270, h_=480, samples=6):
     t0p, t1p = pts[0][0], pts[-1][0]
     an.kvis_tree(pg.root, 1, False)
     an.kvis_tree(pg.root, F(t0p) - 1, True)
-    prev = pos_at(t0p)
     for f in range(F(t0p), F(t1p) + 1):
         t = (f - 1) / FPS
         p = pos_at(t)
@@ -453,31 +517,30 @@ def build(w=270, h_=480, samples=6):
     ev("flap", t0p, t1=t1p, rate=6.8)
     ev("swoop", t0p + 0.25)
     ev("snatch", T_SNATCH)
-    # the kernel changes hands at the snatch frame
-    beak = k.constraints.new("COPY_LOCATION")
-    beak.target = pg.tip
-    c_h.influence = 1.0
-    c_h.keyframe_insert("influence", frame=F(T_SNATCH) - 1)
-    c_h.influence = 0.0
-    c_h.keyframe_insert("influence", frame=F(T_SNATCH))
-    beak.influence = 0.0
-    beak.keyframe_insert("influence", frame=F(T_SNATCH) - 1)
-    beak.influence = 1.0
-    beak.keyframe_insert("influence", frame=F(T_SNATCH))
+    # the kernel passes from the open palm to the beak at the snatch frame
+    cT = k.constraints.new("COPY_LOCATION")
+    cT.target = pg.tip
+    cT.influence = 0.0
+    cT.keyframe_insert("influence", frame=F(T_SNATCH) - 1)
+    cT.influence = 1.0
+    cT.keyframe_insert("influence", frame=F(T_SNATCH))
     an.const(k)
-    # the kernel also needs a keyed own-location of zero offset once on the beak: handled by influence=1 (no offset)
 
-    # ---------------- reaction
-    h.fk(F(T_SNATCH + 0.12), ["Head"], [[(UP, 18)]])      # head follows the pigeon away
-    h.fk(F(T_SNATCH + 0.5), ["Head"], [[(UP, 14)]])
-    h.fk(F(T_SNATCH + 0.9), ["Head"], [[(UP, 0)]])
+    # ---------------- reaction: eyes follow the pigeon up and away, then the sad face
+    h.fk(F(T_SNATCH + 0.12), ["Head"], [[(UP, 10), (LAT, -20)]])
+    h.fk(F(T_SNATCH + 0.55), ["Head"], [[(UP, 14), (LAT, -16)]])
+    h.fk(F(T_SNATCH + 0.95), ["Head"], [[(UP, 0), (LAT, 8)]])
     h.face(F(T_SAD), "sad")
     ev("sad", T_SAD)
 
     # ---------------- camera: slow dolly, calm
     cam = bs.add_camera((0, 0, 0), (0, 0, 1), lens=32)
-    an.key_cam(cam, 1, (-4.6, -8.3, 4.9), (-1.9, 2.4, 3.9))
-    an.key_cam(cam, F(T_END), (-3.8, -7.4, 4.9), (-1.5, 2.1, 4.1))
+    an.key_cam(cam, 1, (-4.6, -8.3, 4.9), (-1.9, 2.4, 3.9), lens=32)
+    an.key_cam(cam, F(T_FACE0), (-4.3, -7.8, 4.9), (-1.8, 2.3, 3.95), lens=32)
+    an.key_cam(cam, F(T_PRE), (-3.7, -5.4, 4.7), (-1.35, 1.4, 4.0), lens=40)
+    an.key_cam(cam, F(T_LIFT), (-3.5, -5.2, 4.8), (-1.2, 1.2, 4.4), lens=40)
+    an.key_cam(cam, F(T_SNATCH - 0.15), (-3.4, -6.0, 5.1), (-0.5, 1.2, 5.0), lens=30)
+    an.key_cam(cam, F(T_END), (-3.8, -7.4, 5.2), (-1.5, 1.8, 5.2), lens=32)
     sc.render.fps, sc.render.fps_base = FPS, 1.0     # the glTF/FBX importers reset the scene to 24 fps
     sc.frame_start, sc.frame_end = 1, NF
     return sc
