@@ -16,6 +16,7 @@ import bmesh
 from mathutils import Matrix, Vector
 
 import build_scene as bs
+import anim as an
 
 FPS, F_END = 30, 150
 BTN = Vector((1.25, -2.0, 3.05))  # snack button (top of the pedestal)
@@ -278,15 +279,11 @@ def build(n_kernels=3500, w=540, h=960, samples=12):
         return env[-1][1]
 
     base_loc, base_rot = Vector(cam.location), Vector(cam.rotation_euler)
-    srnd = random.Random(7)
-    prev = [0.0] * 4
+    noise = an.make_noise(7, 2.5)   # smooth shake: builds with the eruption, then settles
     for f in range(1, F_END + 1):
-        a_ = amp(f)
-        # smoothed random walk -> handheld-style shake instead of white noise
-        cur = [0.6 * p_ + 0.4 * srnd.uniform(-1, 1) for p_ in prev]
-        prev = cur
-        cam.location = base_loc + Vector((cur[0] * 0.55 * a_, 0, cur[1] * 0.55 * a_))
-        cam.rotation_euler = (base_rot.x + cur[2] * 0.013 * a_, base_rot.y, base_rot.z + cur[3] * 0.013 * a_)
+        a_ = amp(f) * 0.8
+        cam.location = base_loc + Vector((noise(0, f) * 0.55 * a_, 0, noise(1, f) * 0.55 * a_))
+        cam.rotation_euler = (base_rot.x + noise(2, f) * 0.013 * a_, base_rot.y, base_rot.z + noise(3, f) * 0.013 * a_)
         cam.keyframe_insert("location", frame=f)
         cam.keyframe_insert("rotation_euler", frame=f)
     return sc

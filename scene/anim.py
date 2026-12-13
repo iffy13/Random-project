@@ -48,19 +48,33 @@ def key_cam(cam, frame, loc, target, lens=None):
         cam.data.keyframe_insert("lens", frame=frame)
 
 
-def shake_cam(cam, f0, f1, amp, seed=1, rot=0.012):
-    """Add smoothed random handheld shake to already-keyed camera over [f0, f1]."""
+def make_noise(seed, hz_scale=1.0):
+    """Smooth low-frequency noise: fn(channel, frame) in about [-1, 1] (sum of a few slow sines)."""
     r = random.Random(seed)
-    prev = [0.0] * 4
-    for f in range(f0, f1 + 1):
-        prev = [0.6 * p + 0.4 * r.uniform(-1, 1) for p in prev]
-        a = amp(f) if callable(amp) else amp
-        cam.location = Vector(cam.location)  # evaluate current animated value
+    comps = {ch: [(hz * hz_scale, r.uniform(0, 6.28), a) for hz, a in ((0.6, 1.0), (1.1, 0.6), (1.9, 0.3))] for ch in range(4)}
+
+    def fn(ch, f):
+        tot = sum(a for _, _, a in comps[ch])
+        return sum(a * math.sin(2 * math.pi * hz * f / FPS + ph) for hz, ph, a in comps[ch]) / tot
+
+    return fn
+
+
+def shake_cam(cam, f0, f1, amp, seed=1, rot=0.012, hz_scale=1.0):
+    """Add smooth handheld shake to the already-keyed camera over [f0, f1].
+
+    amp is a number or fn(frame); keep it ~0 for calm shots and large only for impacts.
+    """
+    noise = make_noise(seed, hz_scale)
+    base = {}
+    for f in range(f0, f1 + 1):  # sample the clean camera path first
         bpy.context.scene.frame_set(f)
-        loc = Vector(cam.location)
-        rot_e = list(cam.rotation_euler)
-        cam.location = loc + Vector((prev[0] * 0.5 * a, 0, prev[1] * 0.5 * a))
-        cam.rotation_euler = (rot_e[0] + prev[2] * rot * a, rot_e[1], rot_e[2] + prev[3] * rot * a)
+        base[f] = (Vector(cam.location), list(cam.rotation_euler))
+    for f in range(f0, f1 + 1):
+        a = amp(f) if callable(amp) else amp
+        loc, r_ = base[f]
+        cam.location = loc + Vector((noise(0, f) * 0.5 * a, 0, noise(1, f) * 0.5 * a))
+        cam.rotation_euler = (r_[0] + noise(2, f) * rot * a, r_[1], r_[2] + noise(3, f) * rot * a)
         cam.keyframe_insert("location", frame=f)
         cam.keyframe_insert("rotation_euler", frame=f)
 

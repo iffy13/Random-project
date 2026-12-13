@@ -51,10 +51,10 @@ def build_hook():
     pg.root.location = (0.1, -3.6, 2.52)
     pg.root.rotation_euler = (0, 0, R(-8))
     # hero panics: arms flail, body jitter
-    for f in range(1, 61, 6):
-        w = 12 if (f // 6) % 2 else -12
+    for f in range(1, 61, 10):
+        w = 8 if (f // 10) % 2 else -8
         h.pose(f, RArm=h.arm_up("R", 150 + w, out=8), LArm=h.arm_up("L", 150 - w, out=8), RForeArm=[], LForeArm=[])
-        an.krot(h.root, f, (0, 0, R(8) + R(2.5) * (1 if (f // 6) % 2 else -1)))
+        an.krot(h.root, f, (0, 0, R(8) + R(1.2) * (1 if (f // 10) % 2 else -1)))
     # pigeon stares at camera: small head bob + a bored blink-less tilt
     for f in range(1, 61, 10):
         s = 1 if (f // 10) % 2 else -1
@@ -63,7 +63,7 @@ def build_hook():
     cam = bs.add_camera((0, 0, 0), (0, 0, 1), lens=34)
     an.key_cam(cam, 1, (0.0, -7.3, 4.3), (0.55, -1.0, 3.5))
     an.key_cam(cam, 60, (0.15, -5.9, 4.25), (0.35, -1.2, 3.55))
-    an.shake_cam(cam, 1, 60, 0.25, seed=3)
+    an.shake_cam(cam, 1, 60, 0.05, seed=3)
     return sc
 
 
@@ -75,10 +75,10 @@ def build_2000():
     h = an.Hero(loc=(0.4, 1.1, 0), rot_z=R(0))
     h.face(1, "deadpan")
     # --- impatient waiting beside the microwave (frames 1-68): sway, glance at the microwave
-    for f in range(1, 70, 6):
-        s = 1 if (f // 6) % 2 else -1
-        an.krot(h.root, f, (0, 0, R(3) * s))
-        h.pose(f, Head=[((0, 0, 1), R(0) * 0 + (-28 if (f // 18) % 2 == 0 else -8))], RArm=h.arm_down("R"), LArm=h.arm_down("L"),
+    for f in range(1, 70, 20):
+        s = 1 if (f // 20) % 2 else -1
+        an.krot(h.root, f, (0, 0, R(1.8) * s))
+        h.pose(f, Head=[((0, 0, 1), (-28 if (f // 40) % 2 == 0 else -8))], RArm=h.arm_down("R"), LArm=h.arm_down("L"),
                RForeArm=[], LForeArm=[])
     # microwave on: glow flicker, shaking door
     for f in range(2, 68, 3):
@@ -139,7 +139,7 @@ def build_2000():
     cam = bs.add_camera((0, 0, 0), (0, 0, 1), lens=30)
     an.key_cam(cam, 1, (0.3, -10.8, 5.0), (0.3, 1.5, 4.0))
     an.key_cam(cam, 150, (0.6, -9.6, 5.1), (0.6, 1.5, 4.2))
-    an.shake_cam(cam, 1, 150, lambda f: 0.12 + (0.0 if f < 124 else 0.1), seed=5)
+    an.shake_cam(cam, 1, 150, lambda f: 0.0 if f < 122 else (0.10 if f < 134 else 0.0), seed=5, hz_scale=2.0)
     return sc
 
 
@@ -227,7 +227,7 @@ def build_2026():
     for fc in bs.fcurves(cam.animation_data.action):
         for kp in fc.keyframe_points:
             kp.interpolation = "CONSTANT" if kp.co[0] in (35,) else "LINEAR"
-    an.shake_cam(cam, 1, 120, 0.12, seed=9)
+    an.shake_cam(cam, 1, 120, 0.03, seed=9)
     return sc
 
 
@@ -309,7 +309,7 @@ def build_end():
     an.key_cam(cam, 1, (1.1, -8.6, 5.8), (1.0, 0.0, 5.4), lens=36)
     an.key_cam(cam, 84, (1.1, -8.6, 5.8), (1.0, 0.0, 5.4), lens=36)
     an.key_cam(cam, 120, (0.5, -5.0, 6.2), (0.4, 0.0, 6.1), lens=40)
-    an.shake_cam(cam, 40, 62, lambda f: 0.5 if 44 <= f <= 56 else 0.05, seed=2)
+    an.shake_cam(cam, 40, 62, lambda f: 0.5 if 44 <= f <= 56 else 0.0, seed=2, hz_scale=2.5)
     return sc
 
 
