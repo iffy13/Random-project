@@ -1,0 +1,389 @@
+"""One Last Kernel - scene builder (Blender / bpy).
+
+Builds the hero (classic blocky avatar with swept bacon hair, black jacket over a
+blue motorbike shirt, dark pants, white shoes), the pigeon and the kitchen room.
+Units: 1 unit = 1 "stud". The hero faces -Y, the camera looks along +Y.
+"""
+import math
+import os
+import random
+
+import bpy
+from mathutils import Euler, Vector
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ASSETS = os.path.join(HERE, "assets")
+
+
+# ----------------------------------------------------------------- helpers
+def reset():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+
+
+def mat(name, color, rough=0.45, metallic=0.0, spec=0.5):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    b = m.node_tree.nodes["Principled BSDF"]
+    b.inputs["Base Color"].default_value = (*color, 1)
+    b.inputs["Roughness"].default_value = rough
+    b.inputs["Metallic"].default_value = metallic
+    if "Specular IOR Level" in b.inputs:
+        b.inputs["Specular IOR Level"].default_value = spec
+    return m
+
+
+def tex_mat(name, path, rough=0.5, alpha=False):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    b = nt.nodes["Principled BSDF"]
+    t = nt.nodes.new("ShaderNodeTexImage")
+    t.image = bpy.data.images.load(path)
+    t.interpolation = "Smart"
+    nt.links.new(t.outputs["Color"], b.inputs["Base Color"])
+    if alpha:
+        nt.links.new(t.outputs["Alpha"], b.inputs["Alpha"])
+    b.inputs["Roughness"].default_value = rough
+    return m
+
+
+def speckle_mat(name, dark, light, scale=90):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    b = nt.nodes["Principled BSDF"]
+    n = nt.nodes.new("ShaderNodeTexNoise")
+    n.inputs["Scale"].default_value = scale
+    n.inputs["Detail"].default_value = 6
+    r = nt.nodes.new("ShaderNodeValToRGB")
+    r.color_ramp.elements[0].color = (*dark, 1)
+    r.color_ramp.elements[0].position = 0.42
+    r.color_ramp.elements[1].color = (*light, 1)
+    r.color_ramp.elements[1].position = 0.62
+    nt.links.new(n.outputs["Fac"], r.inputs["Fac"])
+    nt.links.new(r.outputs["Color"], b.inputs["Base Color"])
+    b.inputs["Roughness"].default_value = 0.8
+    return m
+
+
+def place(o, loc, rot=(0, 0, 0)):
+    o.location = loc
+    o.rotation_euler = rot
+
+
+def _finish(o, m, smooth=True):
+    if m:
+        o.data.materials.append(m)
+    if smooth:
+        for p in o.data.polygons:
+            p.use_smooth = True
+    return o
+
+
+def _apply(o, kind, **kw):
+    bpy.context.view_layer.objects.active = o
+    o.select_set(True)
+    mod = o.modifiers.new(kind, kind)
+    for k, v in kw.items():
+        setattr(mod, k, v)
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    o.select_set(False)
+
+
+def box(name, size, loc, m, bevel=0.06, rot=(0, 0, 0), parent=None):
+    bpy.ops.mesh.primitive_cube_add(size=1)
+    o = bpy.context.object
+    o.name = name
+    o.scale = size
+    bpy.ops.object.transform_apply(scale=True)
+    if bevel:
+        _apply(o, "BEVEL", width=bevel, segments=4, limit_method="NONE")
+    _finish(o, m)
+    place(o, loc, rot)
+    if parent:
+        o.parent = parent
+    return o
+
+
+def ell(name, radii, loc, m, rot=(0, 0, 0), parent=None, seg=24):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=seg, ring_count=seg // 2)
+    o = bpy.context.object
+    o.name = name
+    o.scale = radii
+    bpy.ops.object.transform_apply(scale=True)
+    _finish(o, m)
+    place(o, loc, rot)
+    if parent:
+        o.parent = parent
+    return o
+
+
+def strand(name, a, b, width, thick, m, parent):
+    """Flattened ellipsoid running from point a to point b."""
+    a, b = Vector(a), Vector(b)
+    d = b - a
+    o = ell(name, (thick, width, d.length / 2), (a + b) / 2, m, parent=parent, seg=16)
+    q = d.to_track_quat("Z", "Y")
+    o.rotation_euler = q.to_euler()
+    return o
+
+
+def empty(name, loc=(0, 0, 0)):
+    e = bpy.data.objects.new(name, None)
+    e.location = loc
+    bpy.context.scene.collection.objects.link(e)
+    return e
+
+
+# ------------------------------------------------------------------- hero
+def build_hero(face="smile"):
+    root = empty("Hero")
+    white = mat("skin_white", (0.86, 0.86, 0.85), 0.42)
+    black = mat("jacket_black", (0.010, 0.010, 0.012), 0.6)
+    blue = mat("shirt_blue", (0.09, 0.40, 0.66), 0.55)
+    shoe = mat("shoe_white", (0.9, 0.9, 0.9), 0.35)
+    sole = mat("sole_black", (0.02, 0.02, 0.02), 0.6)
+    pants = speckle_mat("pants", (0.012, 0.028, 0.022), (0.06, 0.11, 0.085))
+
+    # legs + shoes
+    for side, x in (("L", -0.5), ("R", 0.5)):
+        box(f"leg_{side}", (0.98, 0.98, 1.6), (x, 0, 1.25), pants, 0.05, parent=root)
+        box(f"shoe_{side}", (1.04, 1.45, 0.52), (x, -0.2, 0.3), shoe, 0.16, parent=root)
+        box(f"sole_{side}", (0.98, 1.38, 0.1), (x, -0.2, 0.05), sole, 0.04, parent=root)
+
+    # torso: black open jacket + blue shirt showing in the middle
+    box("jacket", (2.04, 1.04, 2.0), (0, 0, 3.0), black, 0.1, parent=root)
+    box("shirt_panel", (0.78, 0.04, 2.0), (0, -0.53, 3.0), blue, 0.0, parent=root)
+    # shirt print as a decal plane
+    bpy.ops.mesh.primitive_plane_add(size=1)
+    dec = bpy.context.object
+    dec.name = "shirt_print"
+    dec.scale = (0.78, 2.0, 1)
+    bpy.ops.object.transform_apply(scale=True)
+    place(dec, (0, -0.56, 3.0), (math.pi / 2, 0, 0))
+    _finish(dec, tex_mat("shirt_print", os.path.join(ASSETS, "shirt_front.png"), 0.55), smooth=False)
+    dec.parent = root
+    # jacket front flaps + collar so the opening reads
+    for side, x in (("L", -0.72), ("R", 0.72)):
+        box(f"flap_{side}", (0.62, 0.07, 1.98), (x, -0.55, 3.0), black, 0.03, parent=root)
+    box("collar", (1.0, 0.7, 0.2), (0, -0.05, 4.03), black, 0.07, parent=root)
+
+    # arms: light grey, black short sleeves, C-shaped hands
+    for side, sx in (("L", -1), ("R", 1)):
+        pivot = empty(f"arm_{side}_pivot", (sx * 1.5, 0, 3.95))
+        pivot.parent = root
+        pivot.rotation_euler = (math.radians(-4), 0, sx * math.radians(3))
+        box(f"arm_{side}", (0.96, 0.96, 1.5), (0, 0, -0.75), white, 0.07, parent=pivot)
+        box(f"sleeve_{side}", (1.04, 1.04, 0.95), (0, 0, -0.5), black, 0.07, parent=pivot)
+        hand = box(f"hand_{side}", (0.98, 0.98, 0.62), (0, -0.05, -1.74), white, 0.12, parent=pivot)
+        # clamp notch cut into the front of the hand
+        bpy.ops.mesh.primitive_cube_add(size=1)
+        cutter = bpy.context.object
+        cutter.scale = (0.5, 0.7, 0.34)
+        bpy.ops.object.transform_apply(scale=True)
+        cutter.location = (0, -0.62, -1.82)
+        cutter.parent = pivot
+        bpy.context.view_layer.objects.active = hand
+        hand.select_set(True)
+        mod = hand.modifiers.new("cut", "BOOLEAN")
+        mod.object = cutter
+        mod.operation = "DIFFERENCE"
+        mod.solver = "EXACT"
+        # parent-space cutter: apply with the hand's matrix by temporarily unparenting
+        bpy.context.view_layer.update()
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+        bpy.data.objects.remove(cutter, do_unlink=True)
+
+    # head (slightly taller than wide, rounded)
+    HZ = 4.0 + 0.73
+    head = box("head", (1.3, 1.22, 1.45), (0, 0, HZ), white, 0.3, parent=root)
+    fm = tex_mat("face", os.path.join(ASSETS, f"face_{face}.png"), 0.4, alpha=True)
+    fm.blend_method = "BLEND" if hasattr(fm, "blend_method") else None
+    bpy.ops.mesh.primitive_plane_add(size=1)
+    fp = bpy.context.object
+    fp.name = "face"
+    fp.scale = (1.05, 1.05, 1)
+    bpy.ops.object.transform_apply(scale=True)
+    place(fp, (0, -0.628, HZ - 0.05), (math.pi / 2, 0, 0))
+    _finish(fp, fm, smooth=False)
+    fp.parent = root
+
+    # bacon hair: layered swept strands; bangs fall over the viewer-left side of the face
+    base = [(0.42, 0.15, 0.03), (0.52, 0.21, 0.04), (0.60, 0.27, 0.06), (0.33, 0.11, 0.02)]
+    hairm = [mat(f"hair{i}", c, 0.3, 0.0, 0.6) for i, c in enumerate(base)]
+    hp = empty("hair", (0, 0, 0))
+    hp.parent = root
+    ell("hair_cap", (0.84, 0.78, 0.55), (0, 0.06, HZ + 0.50), hairm[0], parent=hp)
+    ell("hair_back", (0.80, 0.52, 0.85), (0, 0.30, HZ + 0.02), hairm[3], parent=hp)
+    bangs = [
+        ((0.15, -0.42, HZ + 0.70), (-0.05, -0.70, HZ - 0.02), 0.17),
+        ((-0.05, -0.42, HZ + 0.72), (-0.30, -0.70, HZ - 0.12), 0.18),
+        ((-0.25, -0.40, HZ + 0.70), (-0.50, -0.68, HZ - 0.32), 0.18),
+        ((-0.42, -0.30, HZ + 0.62), (-0.68, -0.52, HZ - 0.52), 0.17),
+        ((0.30, -0.42, HZ + 0.70), (0.12, -0.70, HZ + 0.32), 0.16),
+        ((0.50, -0.36, HZ + 0.65), (0.34, -0.68, HZ + 0.40), 0.14),
+        ((-0.62, -0.05, HZ + 0.55), (-0.78, -0.05, HZ - 0.58), 0.20),
+        ((-0.66, 0.26, HZ + 0.45), (-0.80, 0.24, HZ - 0.40), 0.18),
+    ]
+    for i, (a, b, w) in enumerate(bangs):
+        strand(f"bang{i}", a, b, w, 0.09, hairm[i % 3], hp)
+    # swept locks lying across the crown, flowing toward the viewer-left
+    tufts = [
+        ((0.55, 0.10, HZ + 0.78), (0.05, -0.30, HZ + 1.08), 0.20),
+        ((0.35, 0.20, HZ + 0.92), (-0.30, -0.15, HZ + 1.12), 0.20),
+        ((0.10, 0.25, HZ + 0.98), (-0.55, 0.00, HZ + 1.04), 0.19),
+        ((-0.20, 0.25, HZ + 0.96), (-0.80, 0.08, HZ + 0.84), 0.18),
+        ((0.65, 0.00, HZ + 0.60), (0.30, -0.42, HZ + 0.86), 0.17),
+        ((0.72, 0.18, HZ + 0.30), (0.78, 0.14, HZ - 0.22), 0.15),
+        ((-0.30, 0.45, HZ + 0.80), (-0.78, 0.40, HZ + 0.30), 0.19),
+    ]
+    for i, (a, b, w) in enumerate(tufts):
+        strand(f"tuft{i}", a, b, w, 0.07, hairm[(i + 1) % 3], hp)
+
+    return root
+
+
+# ----------------------------------------------------------------- pigeon
+def build_pigeon(with_kernel=True):
+    root = empty("Pigeon")
+    grey = mat("pg_grey", (0.46, 0.48, 0.54), 0.55)
+    dgrey = mat("pg_dgrey", (0.30, 0.32, 0.38), 0.55)
+    neck = mat("pg_neck", (0.10, 0.34, 0.36), 0.25, 0.25)
+    neck2 = mat("pg_neck2", (0.38, 0.15, 0.45), 0.25, 0.25)
+    pink = mat("pg_legs", (0.85, 0.28, 0.30), 0.5)
+    beakm = mat("pg_beak", (0.62, 0.55, 0.50), 0.4)
+    cere = mat("pg_cere", (0.95, 0.95, 0.95), 0.4)
+    eye = mat("pg_eye", (1.0, 0.45, 0.05), 0.25)
+    pupil = mat("pg_pupil", (0.0, 0.0, 0.0), 0.2)
+    shine = mat("pg_shine", (1, 1, 1), 0.1)
+    corn = mat("kernel", (0.98, 0.94, 0.80), 0.7)
+    corn2 = mat("kernel_y", (0.96, 0.80, 0.30), 0.7)
+
+    ell("body", (0.46, 0.68, 0.44), (0, 0.05, 0.62), grey, rot=(math.radians(-12), 0, 0), parent=root)
+    ell("chest", (0.40, 0.34, 0.40), (0, -0.42, 0.78), neck, parent=root)
+    ell("chest2", (0.31, 0.24, 0.30), (0, -0.55, 0.96), neck2, parent=root)
+    ell("neck", (0.27, 0.27, 0.34), (0, -0.58, 1.08), neck, parent=root)
+    ell("head", (0.27, 0.27, 0.27), (0, -0.66, 1.34), grey, parent=root)
+    for s, x in (("L", -1), ("R", 1)):
+        ell(f"eye_{s}", (0.085, 0.07, 0.085), (x * 0.20, -0.78, 1.40), eye, parent=root, seg=16)
+        ell(f"pupil_{s}", (0.045, 0.035, 0.045), (x * 0.205, -0.835, 1.40), pupil, parent=root, seg=12)
+        ell(f"glint_{s}", (0.016, 0.012, 0.016), (x * 0.19, -0.865, 1.43), shine, parent=root, seg=8)
+        ell(f"wing_{s}", (0.11, 0.62, 0.40), (x * 0.43, 0.14, 0.70), dgrey, rot=(math.radians(-10), 0, x * math.radians(-8)), parent=root)
+        ell(f"wingbar_{s}", (0.115, 0.07, 0.30), (x * 0.45, 0.10, 0.72), pupil, rot=(math.radians(-10), 0, x * math.radians(-8)), parent=root, seg=12)
+        # legs + feet
+        box(f"leg_{s}", (0.07, 0.07, 0.34), (x * 0.18, -0.05, 0.18), pink, 0.02, parent=root)
+        box(f"foot_{s}", (0.2, 0.32, 0.06), (x * 0.18, -0.12, 0.03), pink, 0.025, parent=root)
+    ell("tail", (0.24, 0.5, 0.07), (0, 0.78, 0.60), dgrey, rot=(math.radians(-18), 0, 0), parent=root)
+    # beak (cone pointing -Y) + cere
+    bpy.ops.mesh.primitive_cone_add(vertices=16, radius1=0.10, radius2=0.025, depth=0.30)
+    bk = bpy.context.object
+    bk.name = "beak"
+    _finish(bk, beakm)
+    place(bk, (0, -0.95, 1.31), (math.radians(90), 0, 0))
+    bk.parent = root
+    ell("cere", (0.075, 0.07, 0.05), (0, -0.86, 1.39), cere, parent=root, seg=12)
+    if with_kernel:
+        for i, (dx, dy, dz, r, m) in enumerate([
+            (0, -1.12, 1.30, 0.16, corn), (0.12, -1.10, 1.38, 0.12, corn2), (-0.11, -1.10, 1.37, 0.12, corn),
+            (0.02, -1.18, 1.43, 0.11, corn2), (0.0, -1.05, 1.22, 0.11, corn), (-0.10, -1.18, 1.27, 0.09, corn2),
+        ]):
+            ell(f"kernel{i}", (r, r, r * 0.95), (dx, dy, dz), m, parent=root, seg=14)
+    return root
+
+
+# ------------------------------------------------------------------- room
+def build_room(table=True):
+    wall = mat("wall", (0.93, 0.86, 0.68), 0.85)
+    floor = mat("floor", (0.55, 0.38, 0.24), 0.5)
+    counter = mat("counter", (0.60, 0.42, 0.28), 0.5)
+    top = mat("counter_top", (0.92, 0.92, 0.88), 0.35)
+    beige = mat("microwave", (0.84, 0.78, 0.62), 0.45)
+    glass = mat("mw_glass", (0.04, 0.05, 0.06), 0.1, 0.0, 0.9)
+    dial = mat("mw_dial", (0.15, 0.15, 0.15), 0.4)
+    green = mat("mw_led", (0.2, 0.9, 0.3), 0.3)
+    tile = mat("tile", (0.78, 0.85, 0.82), 0.3)
+
+    box("floor", (30, 30, 0.2), (0, 3, -0.1), floor, 0)
+    box("wall_back", (30, 0.3, 12), (0, 5.0, 6), wall, 0)
+    box("wall_left", (0.3, 30, 12), (-7.5, 3, 6), wall, 0)
+    box("wall_right", (0.3, 30, 12), (7.5, 3, 6), wall, 0)
+    box("backsplash", (15, 0.12, 1.6), (0, 4.78, 3.9), tile, 0)
+    # back counter run with the microwave
+    box("counter_base", (10, 2.2, 3.0), (0, 3.7, 1.5), counter, 0.04)
+    box("counter_top", (10.2, 2.3, 0.2), (0, 3.7, 3.1), top, 0.03)
+    box("mw_body", (3.0, 2.0, 1.9), (-2.3, 3.7, 4.15), beige, 0.1)
+    box("mw_door", (1.9, 0.06, 1.5), (-2.75, 2.67, 4.15), glass, 0.05)
+    box("mw_panel", (0.7, 0.06, 1.5), (-1.45, 2.67, 4.15), beige, 0.04)
+    for i, z in enumerate((4.5, 4.15, 3.8)):
+        box(f"mw_btn{i}", (0.4, 0.07, 0.18), (-1.45, 2.64, z), dial, 0.03)
+    box("mw_led", (0.38, 0.06, 0.1), (-1.45, 2.63, 4.85), green, 0.02)
+    if not table:
+        return
+    # little table in the foreground for the pigeon
+    box("table", (4.2, 3.0, 0.25), (0.0, -3.6, 2.4), counter, 0.06)
+    for i, (x, y) in enumerate(((-1.8, -4.8), (1.8, -4.8), (-1.8, -2.4), (1.8, -2.4))):
+        box(f"table_leg{i}", (0.3, 0.3, 2.3), (x, y, 1.15), counter, 0.05)
+
+
+# ------------------------------------------------------------- environment
+def setup_world_and_lights():
+    sc = bpy.context.scene
+    w = bpy.data.worlds.new("World")
+    sc.world = w
+    w.use_nodes = True
+    bg = w.node_tree.nodes["Background"]
+    bg.inputs["Color"].default_value = (0.62, 0.72, 0.85, 1)
+    bg.inputs["Strength"].default_value = 0.55
+
+    def light(name, kind, loc, energy, color=(1, 1, 1), size=None, rot=None):
+        d = bpy.data.lights.new(name, kind)
+        d.energy = energy
+        d.color = color
+        if size and kind == "AREA":
+            d.size = size
+        if size and kind == "SUN":
+            d.angle = size
+        o = bpy.data.objects.new(name, d)
+        o.location = loc
+        if rot:
+            o.rotation_euler = rot
+        bpy.context.scene.collection.objects.link(o)
+        return o
+
+    light("key", "AREA", (-4, -9, 9), 420, (1.0, 0.93, 0.82), size=6, rot=(math.radians(55), 0, math.radians(-25)))
+    light("fill", "AREA", (6, -8, 5), 170, (0.85, 0.92, 1.0), size=8, rot=(math.radians(70), 0, math.radians(35)))
+    light("rim", "AREA", (3, -2, 10), 90, (1, 1, 1), size=4, rot=(math.radians(20), 0, 0))
+    return sc
+
+
+def setup_render(w=540, h=960, samples=64):
+    sc = bpy.context.scene
+    sc.render.engine = "CYCLES"
+    sc.cycles.device = "CPU"
+    sc.cycles.samples = samples
+    sc.cycles.use_denoising = True
+    sc.cycles.max_bounces = 4
+    sc.render.resolution_x, sc.render.resolution_y = w, h
+    sc.render.resolution_percentage = 100
+    sc.view_settings.view_transform = "Standard"
+    sc.render.image_settings.file_format = "PNG"
+    return sc
+
+
+def add_camera(loc, target, lens=35):
+    cd = bpy.data.cameras.new("Camera")
+    cd.lens = lens
+    cd.sensor_fit = "VERTICAL"
+    cd.sensor_height = 36
+    co = bpy.data.objects.new("Camera", cd)
+    co.location = loc
+    bpy.context.scene.collection.objects.link(co)
+    d = Vector(target) - Vector(loc)
+    co.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
+    bpy.context.scene.camera = co
+    return co
+
+
+def render_still(path):
+    bpy.context.scene.render.filepath = path
+    bpy.ops.render.render(write_still=True)
