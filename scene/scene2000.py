@@ -204,12 +204,12 @@ def build_microwave():
     an.kvis(pad, F(T_KSHOW + 0.08), True)
     import random as _r
     rg = _r.Random(7)
-    for i in range(16):
-        a = 2 * math.pi * i / 16 + rg.uniform(-0.2, 0.2)
+    for i in range(26):
+        a = 2 * math.pi * i / 26 * 3 + rg.uniform(-0.2, 0.2)
         rr = 0.12 + 0.24 * ((i * 7) % 5) / 4
         pf = an.kernel(f"bag_puff{i}", scale=0.26 + rg.uniform(-0.03, 0.04), sub=1, mat_idx=i % 2)
         pf.parent = bag
-        pf.location = (rr * math.cos(a) * 0.95, rr * math.sin(a) * 0.75, 0.66 + 0.16 * (1 - rr / 0.36) + rg.uniform(-0.03, 0.03))
+        pf.location = (rr * math.cos(a) * 0.95, rr * math.sin(a) * 0.75, 0.70 + 0.42 * (1 - rr / 0.36) + rg.uniform(-0.03, 0.03))
         pf.rotation_euler = (rg.uniform(0, 6), rg.uniform(0, 6), rg.uniform(0, 6))
         an.kvis(pf, 1, False)
         an.kvis(pf, F(T_KSHOW + 0.08), True)
@@ -238,7 +238,7 @@ FWD = (0, 1, 0)
 
 
 CHIN_POLE = tuple(float(x) for x in os.environ.get("CHIN_POLE", "0.5,-0.1,-1").split(","))
-KZ = float(os.environ.get("KZ", 0.72))   # kernel rests on top of the popcorn, above the rim
+KZ = float(os.environ.get("KZ", 0.92))   # kernel rests on top of the popcorn, above the rim
 WALK_DY = float(os.environ.get("WALK_DY", 1.3))
 TURN_LEAD = float(os.environ.get("TURN_LEAD", 0.45))
 WK_A = float(os.environ.get("WK_A", 34)); WK_K = float(os.environ.get("WK_K", 55))
@@ -293,7 +293,7 @@ def walk(h, t0, t1, yaw_key=None, period=0.50, A=27.0, K=40.0, Aa=30.0, lean=5.0
     return contacts
 
 
-def push_bag_off_hand(h, bag, f0, f1, margin=0.04, step=2):
+def push_bag_off_hand(h, bag, f0, f1, margin=0.04, step=1, busy=None):
     """The bag hangs off the holding hand through a constraint offset. The hand mesh is as big as the bag, so
     measure (per frame, on the evaluated mesh) how far the hand's vertices sit inside the bag box and slide the
     bag just clear of them along the bag's horizontal axis the hand is on. Smoothed so the bag never jitters."""
@@ -307,9 +307,9 @@ def push_bag_off_hand(h, bag, f0, f1, margin=0.04, step=2):
     names2 = [b.name for b in h.arm.pose.bones if "RightForeArm_" in b.name or "RightHand_" in b.name]
     gis2 = [ao2.vertex_groups[n].index for n in names2 if n in ao2.vertex_groups]
     ids2 = [v.index for v in ao2.data.vertices if sum(g.weight for g in v.groups if g.group in gis2) > 0.3]
-    busy = (F(T_PRE - 0.35), F(T_SNATCH + 0.15))
+    busy = busy or (F(T_PRE - 0.35), F(T_SNATCH + 0.15))
     half = (0.45, 0.35, 0.5)
-    ztop = 1.0                                  # popcorn heaped above the rim
+    ztop = 1.45                                 # popcorn heaped above the rim
     frames = list(range(f0, f1 + 1, step))
     base = {}
     for fc in bs.fcurves(bag.animation_data.action):
@@ -342,15 +342,16 @@ def push_bag_off_hand(h, bag, f0, f1, margin=0.04, step=2):
                 opts.append(v)
             best = min(opts, key=lambda v: v.length)
         need.append(best)
-    # smooth: running max over +-6 frames, then average, so the bag eases out instead of popping
-    W = 4
+    # smooth per axis: signed running max (by size) over +-W frames, then a short average; every value in the
+    # averaging window already covers the centre frame's need, so the bag is never pulled back into the hand
+    W = 8
     mx = []
     for i in range(len(need)):
         win = need[max(0, i - W):i + W + 1]
-        mx.append(max(win, key=lambda v: v.length))
+        mx.append(Vector([max((v[a] for v in win), key=abs) for a in range(3)]))
     sm = []
     for i in range(len(mx)):
-        win = mx[max(0, i - 3):i + 4]
+        win = mx[max(0, i - 4):i + 5]
         sm.append(sum(win, Vector()) / len(win))
     for f, v in zip(frames, sm):
         b = base[f]
@@ -552,7 +553,8 @@ def build(w=270, h_=480, samples=6):
 
     # ---------------- the bag bursts open and collapses; one kernel springs up inside it
     an.krot(flap, F(T_KSHOW - 0.10), (0, 0, 0))
-    an.krot(flap, F(T_KSHOW + 0.10), (R(-125), 0, 0))
+    an.krot(flap, F(T_KSHOW + 0.10), (R(-150), 0, 0))
+    an.krot(flap, F(T_KSHOW + 0.30), (R(-262), 0, 0))           # flops all the way over and hangs down the back
     ev("swoop", T_KSHOW)
     for tt, sc3 in ((T_KSHOW, (1.08, 1.3, 1.38)), (T_KSHOW + 0.12, (1.04, 1.1, 0.95)), (T_KSHOW + 0.28, BAG_COLLAPSED)):
         bag.scale = sc3
@@ -616,7 +618,7 @@ def build(w=270, h_=480, samples=6):
         h.reach_cl(F(t), "R", bag_path(t) + hv - Vector((0, DY(t), 0)), pR(t), probe_R, its=1, root=rf(t))
         t += 0.04
     # he holds it at his chest while turning to the camera and while the other hand picks; lowers it as he presents the kernel
-    c_low = Vector((-1.5, 1.30, 2.65))
+    c_low = Vector((-0.95, 1.20, 2.75))                 # in front of his belly, clear of the free arm
     t = T_BAGOUT + 0.05
     while t <= T_SNATCH + 0.6:
         u = smooth((t - (T_GRIP + 0.25)) / (T_LIFT - T_GRIP - 0.25)) if t > T_GRIP + 0.25 else 0.0
@@ -671,6 +673,7 @@ def build(w=270, h_=480, samples=6):
     # back out along the same axis, straighten up, and present it palm-up
     G_hold = Vector((-1.60, 1.20, 4.30))
     d_up = Vector((-0.10, -0.10, 1.0)).normalized()
+    d_pres = (O + d_up * 1.6).normalized()           # holds it up tipped toward the camera: a ~100 deg turn, not a full flip
     Wb = K0 - O * 0.55
     P1 = Vector((K0.x - 0.10, 1.60, 4.10))
     t0 = T_GRIP + 0.07
@@ -681,14 +684,25 @@ def build(w=270, h_=480, samples=6):
         sa = smooth(min(1.0, u / 0.25))
         sb = smooth(min(1.0, max(0.0, (u - 0.20) / 0.40)))
         sc2 = smooth(max(0.0, (u - 0.55) / 0.45))
-        so = smooth(max(0.0, (u - 0.35) / 0.65))
+        so = smooth(max(0.0, (u - 0.05) / 0.95))      # turns the palm up slowly, over the whole lift
         G = K0 + (Wb - K0) * sa
         G = G + (P1 - Wb) * sb if u > 0.20 else G
         G = G + (G_hold - P1) * sc2 if u > 0.55 else G
-        grip_cl(t0 + (T_LIFT - t0) * u, G, (O * (1 - so) + d_up * so).normalized())
+        grip_cl(t0 + (T_LIFT - t0) * u, G, (O * (1 - so) + d_pres * so).normalized())
     for tt in (T_SNATCH - 0.1, T_SNATCH + 0.02):
-        grip_cl(tt, G_hold, d_up)
-    h.fk(F(T_SNATCH + 0.55), ["LArm", "LForeArm"], [ARMD["L"], [(LAT, -8)]])
+        grip_cl(tt, G_hold, d_pres)
+    # after the snatch the empty hand sinks down to his side, outside the bag, the palm turning in gradually
+    side_pt = shoulder_L + right * 0.55 + fwd_f * 0.20 + Vector((0, 0, -1.45))
+    d_side = (-right * 0.6 + Vector((0, 0, -1.0))).normalized()
+    # (the hand keeps the same turn as it sinks: he lowers his empty hand, he doesn't flip it)
+    for tt, G, od in ((T_SNATCH + 0.20, G_hold + right * 0.75 + Vector((0, 0.25, -0.25)), d_pres),   # out to his side first
+                      (T_SNATCH + 0.50, side_pt + right * 0.15 + Vector((0, 0, 0.35)), d_pres),       # then down, outside the bag
+                      (T_SNATCH + 0.75, side_pt, d_pres), (T_END, side_pt + Vector((0, 0, -0.03)), d_pres)):
+        grip_cl(tt, G, od)
+
+    # second pass: now the free hand is animated, keep the bag clear of it too (except at the pick itself;
+    # after the grip the kernel rides on the hand, so moving the bag no longer moves the kernel)
+    # push_bag_off_hand(h, bag, F(T_GRIP) + 2, F(T_END), busy=(F(T_PRE - 0.35), F(T_GRIP) + 1))
 
     # ---------------- head and face
     for t, ang, pit in ((0.0, 0, 0), (T_TURN1, -26, 0), (1.75, -26, 0), (1.95, -4, 0), (2.10, -4, 0), (2.30, -52, 0),
@@ -789,6 +803,10 @@ def build(w=270, h_=480, samples=6):
     an.key_cam(cam, F(T_SNATCH - 0.15), (-3.4, -6.0, 5.1), (-0.5, 1.2, 5.0), lens=30)
     an.key_cam(cam, F(T_END), (-3.8, -7.4, 5.2), (-1.5, 1.8, 5.2), lens=32)
     print("quaternion sign flips repaired:", an.fix_rotation_keys(h.arm), "| speed-limit passes:", an.limit_arm_speed(h.arm, max_deg=4.0, iters=600, skip=((F(T_DOOR0 + 0.04), F(T_DOOR0 + 0.46)),)))
+    # final clearance pass AFTER the arm smoothing (which moves the hands a little): keep the bag clear of both
+    # hands, but leave the frames around the pick alone (there the kernel still rides on the bag)
+    push_bag_off_hand(h, bag, F(T_GRAB) - 6, F(T_PRE - 0.36), busy=(F(T_PRE - 0.35), F(T_GRIP) + 1))
+    push_bag_off_hand(h, bag, F(T_GRIP) + 2, F(T_END), busy=(F(T_PRE - 0.35), F(T_SNATCH + 0.15)))
     an.shake_cam(cam, 1, NF, 0.03, seed=11, hz_scale=0.45)   # barely-there handheld drift
     sc.render.fps, sc.render.fps_base = FPS, 1.0     # the glTF/FBX importers reset the scene to 24 fps
     sc.frame_start, sc.frame_end = 1, NF
