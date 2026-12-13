@@ -7,11 +7,11 @@ mkdir -p "$OUT"
 FONT=/usr/share/fonts/opentype/inter/Inter-Bold.otf
 # on-screen text: hook question, year labels, and a phone-REC overlay during the 2026 POV shot
 LABELS="
-drawtext=fontfile=$FONT:text='How did we get here?':fontcolor=white:fontsize=h*0.055:borderw=h*0.004:bordercolor=black:x=(w-text_w)/2:y=h*0.10:enable='between(t,0,2)',
-drawtext=fontfile=$FONT:text='2000':fontcolor=white:fontsize=h*0.075:borderw=h*0.005:bordercolor=black:x=w*0.06:y=h*0.045:enable='between(t,2,7)',
-drawtext=fontfile=$FONT:text='2026':fontcolor=white:fontsize=h*0.075:borderw=h*0.005:bordercolor=black:x=w*0.06:y=h*0.045:enable='between(t,7,11)',
-drawtext=fontfile=$FONT:text='2050':fontcolor=white:fontsize=h*0.075:borderw=h*0.005:bordercolor=black:x=w*0.06:y=h*0.045:enable='between(t,11,16)',
-drawtext=fontfile=$FONT:text='2050':fontcolor=white:fontsize=h*0.075:borderw=h*0.005:bordercolor=black:x=w*0.06:y=h*0.045:enable='between(t,16,20)',
+drawtext=fontfile=$FONT:text='How did we get here?':fontcolor=white:fontsize=h*0.045:borderw=3:bordercolor=black:x=(w-text_w)/2:y=h*0.10:enable='between(t,0,2)',
+drawtext=fontfile=$FONT:text='2000':fontcolor=white:fontsize=h*0.075:borderw=4:bordercolor=black:x=w*0.06:y=h*0.045:enable='between(t,2,7)',
+drawtext=fontfile=$FONT:text='2026':fontcolor=white:fontsize=h*0.075:borderw=4:bordercolor=black:x=w*0.06:y=h*0.045:enable='between(t,7,11)',
+drawtext=fontfile=$FONT:text='2050':fontcolor=white:fontsize=h*0.075:borderw=4:bordercolor=black:x=w*0.06:y=h*0.045:enable='between(t,11,16)',
+drawtext=fontfile=$FONT:text='2050':fontcolor=white:fontsize=h*0.075:borderw=4:bordercolor=black:x=w*0.06:y=h*0.045:enable='between(t,16,20)',
 drawbox=x=w*0.03:y=h*0.13:w=w*0.94:h=h*0.74:color=white@0.85:t=3:enable='between(t,7,8.17)',
 drawtext=fontfile=$FONT:text='REC':fontcolor=red:fontsize=h*0.032:x=w*0.12:y=h*0.145:enable='between(t,7,8.17)',
 drawbox=x=w*0.07:y=h*0.153:w=w*0.03:h=w*0.03:color=red@0.9:t=fill:enable='between(t,7,8.17)*lt(mod(t,0.6),0.35)',
