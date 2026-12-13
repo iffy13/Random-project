@@ -245,6 +245,8 @@ WK_A = float(os.environ.get("WK_A", 34)); WK_K = float(os.environ.get("WK_K", 55
 IDLE_SW = float(os.environ.get("IDLE_SW", 30)); IDLE_EL = float(os.environ.get("IDLE_EL", 0))
 TURN_DY = float(os.environ.get("TURN_DY", 1.3))
 STAND_DY = float(os.environ.get("STAND_DY", 0.35))
+WING_S = float(os.environ.get("WING_S", 2.2))
+HOLD_OFF = tuple(float(x) for x in os.environ.get("HOLD_OFF", "0.66,-0.05,-0.05").split(","))
 REST_OUT = float(os.environ.get("REST_OUT", -10))
 WK_OUT = float(os.environ.get("WK_OUT", -10)); WK_OUTA = float(os.environ.get("WK_OUTA", -6))
 WK_ELB = float(os.environ.get("WK_ELB", 22)); WK_ELBA = float(os.environ.get("WK_ELBA", 14))
@@ -300,7 +302,14 @@ def push_bag_off_hand(h, bag, f0, f1, margin=0.04, step=2):
     names = [b.name for b in h.arm.pose.bones if "LeftForeArm_" in b.name or "LeftHand_" in b.name]
     gis = [ao.vertex_groups[n].index for n in names if n in ao.vertex_groups]
     ids = [v.index for v in ao.data.vertices if sum(g.weight for g in v.groups if g.group in gis) > 0.3]
+    # the free (kernel) hand counts too, except while it is purposely reaching in for the kernel
+    ao2 = bpy.data.objects["Object_55"]
+    names2 = [b.name for b in h.arm.pose.bones if "RightForeArm_" in b.name or "RightHand_" in b.name]
+    gis2 = [ao2.vertex_groups[n].index for n in names2 if n in ao2.vertex_groups]
+    ids2 = [v.index for v in ao2.data.vertices if sum(g.weight for g in v.groups if g.group in gis2) > 0.3]
+    busy = (F(T_PRE - 0.35), F(T_SNATCH + 0.15))
     half = (0.45, 0.35, 0.5)
+    ztop = 1.0                                  # popcorn heaped above the rim
     frames = list(range(f0, f1 + 1, step))
     base = {}
     for fc in bs.fcurves(bag.animation_data.action):
@@ -316,7 +325,12 @@ def push_bag_off_hand(h, bag, f0, f1, margin=0.04, step=2):
         me = e.to_mesh()
         P = [Mi @ (e.matrix_world @ me.vertices[i].co) for i in ids]
         e.to_mesh_clear()
-        ins = [p for p in P if abs(p.x) < half[0] + margin and abs(p.y) < half[1] + margin and -0.5 < p.z < 0.5 + margin]
+        if not (busy[0] <= f <= busy[1]):
+            e2 = ao2.evaluated_get(dg)
+            me2 = e2.to_mesh()
+            P += [Mi @ (e2.matrix_world @ me2.vertices[i].co) for i in ids2]
+            e2.to_mesh_clear()
+        ins = [p for p in P if abs(p.x) < half[0] + margin and abs(p.y) < half[1] + margin and -0.5 < p.z < ztop + margin]
         best = Vector((0, 0, 0))
         if ins:
             c = sum(ins, Vector()) / len(ins)
@@ -562,7 +576,7 @@ def build(w=270, h_=480, samples=6):
         ev("tick", tt)
 
     # ---------------- he takes hold of the whole bag and pulls it out of the microwave
-    hand_on_bag = bag_c_rest + Vector((0.28, -0.40, 0.10))          # hand centre on the bag's front face
+    hand_on_bag = bag_c_rest + Vector(HOLD_OFF)                    # hand on the bag's outer side, below the popcorn
     h.reach_cl(F(T_BAGREACH), "R", hand_on_bag + Vector((0.55, -0.45, 0.10)), pR(T_BAGREACH), probe_R, root=rf(T_BAGREACH))
     h.reach_cl(F(T_GRAB), "R", hand_on_bag, pR(T_GRAB), probe_R, root=rf(T_GRAB))
     ev("grab", T_GRAB)
@@ -728,10 +742,16 @@ def build(w=270, h_=480, samples=6):
         pg.root.rotation_euler = (pitch, roll, yaw)
         pg.root.keyframe_insert("location", frame=f)
         pg.root.keyframe_insert("rotation_euler", frame=f)
-        fl = 8.0 if abs(t - T_SNATCH) < 0.25 else 6.5
-        ang = -32 - 34 * math.sin(2 * math.pi * fl * t)
-        pg.hinge["R"].rotation_euler = (0, R(ang), 0)
-        pg.hinge["L"].rotation_euler = (0, R(-ang), 0)
+        # wings open out sideways (spread about the hinge's up axis), then beat up and down about the body axis
+        fl = 7.0 if abs(t - T_SNATCH) < 0.25 else 5.5
+        up = 15 + 60 * math.sin(2 * math.pi * fl * t)          # + = wing tips up
+        spread = 88
+        pg.hinge["R"].rotation_mode = pg.hinge["L"].rotation_mode = "ZYX"
+        for sd_ in "RL":                                     # the model's folded wings are tiny: open them to a real span
+            pg.hinge[sd_].scale = (WING_S,) * 3
+            pg.hinge[sd_].keyframe_insert("scale", frame=f)
+        pg.hinge["R"].rotation_euler = (0, R(-up), R(-spread))
+        pg.hinge["L"].rotation_euler = (0, R(up), R(spread))
         pg.hinge["R"].keyframe_insert("rotation_euler", frame=f)
         pg.hinge["L"].keyframe_insert("rotation_euler", frame=f)
     ev("flap", t0p, t1=t1p, rate=6.8)
