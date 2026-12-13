@@ -599,14 +599,14 @@ def build(w=270, h_=480, samples=6):
 
     t = T_GRAB + 0.04
     while t <= T_BAGOUT + 0.001:
-        h.reach_cl(F(t), "R", bag_path(t) + hv, pR(t), probe_R, its=1, root=rf(t))
+        h.reach_cl(F(t), "R", bag_path(t) + hv - Vector((0, DY(t), 0)), pR(t), probe_R, its=1, root=rf(t))
         t += 0.04
     # he holds it at his chest while turning to the camera and while the other hand picks; lowers it as he presents the kernel
     c_low = Vector((-1.5, 1.30, 2.65))
     t = T_BAGOUT + 0.05
     while t <= T_SNATCH + 0.6:
         u = smooth((t - (T_GRIP + 0.25)) / (T_LIFT - T_GRIP - 0.25)) if t > T_GRIP + 0.25 else 0.0
-        h.reach_cl(F(t), "R", carry_c + (c_low - carry_c) * u + hv, pR(t), probe_R, its=1, root=rf(t))
+        h.reach_cl(F(t), "R", carry_c + (c_low - carry_c) * u + hv - Vector((0, DY(t), 0)), pR(t), probe_R, its=1, root=rf(t))
         t += 0.05
 
     push_bag_off_hand(h, bag, F(T_GRAB) - 6, F(T_END))
