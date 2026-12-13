@@ -109,6 +109,9 @@ for e in ev:
             m = int(SR * rng.uniform(0.02, 0.05))
             add(tt, band(m, 2200, 8000) * env(m, 0.002, 0.012), 0.28)
             tt += rng.uniform(0.02, 0.06)
+    elif n == "tick":
+        add(t, click(1500, 0.02, 0.6), 0.35)
+        add(t, thump(210, 0.04), 0.15)
     elif n == "kernel_pop":
         add(t, pop(1.0), 0.5)
         m = int(SR * 0.7)

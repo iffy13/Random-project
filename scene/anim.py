@@ -274,6 +274,17 @@ class Hero:
         qu, qf, _, _ = self._solve(side, target, pole, root, open_dir)
         self._key_arm(frame, side, qu, qf)
 
+    def reach_cl(self, frame, side, target, pole, probe, its=2, root=None):
+        """Closed-loop reach: key the arm, evaluate the real scene (torso lean etc.), and correct the wrist target
+        until the hand `probe` empty lands on `target`."""
+        T = Vector(target)
+        sc = bpy.context.scene
+        for _ in range(its):
+            self.reach(frame, side, T, pole, root)
+            sc.frame_set(frame)
+            T = T + (Vector(target) - Vector(probe.matrix_world.translation))
+        self.reach(frame, side, T, pole, root)
+
     def grip(self, frame, side, grip_target, local_pt, open_dir, pole=(0, 0.25, -1.0), root=None, open_local=(0, 0, -1)):
         """Place the hand so its grip point (hand-local `local_pt`, just outside the pocket mouth) lands on
         `grip_target` with the pocket opening along `open_dir`. Iterates because the wrist depends on the orientation."""
