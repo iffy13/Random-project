@@ -14,7 +14,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
-from mathutils import Vector
+from mathutils import Euler, Vector
 
 import anim as an
 import build_scene as bs
@@ -30,15 +30,17 @@ NF = int(round(T_END * FPS))
 T_CUT = 1.10                          # phone POV -> wide shot
 T_DUSK0, T_DUSK1 = 1.9, 3.4           # time passes: light goes orange, popcorn goes cold
 T_PG_IN, T_PG_LAND = 3.15, 3.95       # pigeon flies in, lands on the table
-T_HP = 4.25                           # puts his headphones on
-T_PECK = 4.45                         # starts eating
+T_HOP2_0 = 4.28                       # second hop, over to the headphones
+T_BITE, T_LIFT_HP = 4.58, 4.70       # bites the band, lifts them
+T_TOSS, T_ON = 4.80, 4.95             # tosses them up; they land on its head
 TABLE_TOP = 2.525
 HERO = Vector((0.0, -0.4, 0.0))
 BOWL = Vector((0.2, -3.6, TABLE_TOP))
 PG_SPOT = Vector((1.85, -3.85, TABLE_TOP))
 REST_OUT = s2k.REST_OUT
-PR = float(os.environ.get("PR", 72)); PO = float(os.environ.get("PO", 2)); PE = float(os.environ.get("PE", -62))
-PHONE_OFF = tuple(float(x) for x in os.environ.get("PHONE_OFF", "-0.1,-0.40,0.30").split(","))
+PHONE_C = tuple(float(x) for x in os.environ.get("PHONE_C", "0.05,-1.45,3.55").split(","))   # phone centre vs his feet
+PHONE_TILT = float(os.environ.get("PHONE_TILT", -22))
+PHONE_GRIP = float(os.environ.get("PHONE_GRIP", 0.62))
 
 
 def arm(h, side, raise_fwd=0.0, out=0.0):
@@ -86,27 +88,46 @@ def build(w=270, h_=480, samples=6):
     sc.render.fps, sc.render.fps_base = FPS, 1.0          # importers reset fps
     h.face(1, "smile")
     phone = an.make_phone()
-    c_p = h.hand_attach(phone, "R", 0.85)
-    c_p.use_offset = True
-    phone.location = PHONE_OFF
-    phone.rotation_euler = (R(-28), 0, R(180))          # screen toward him, lens toward the bowl
+    phone.rotation_mode = "XYZ"
     lens = bs.box("phone_lens", (0.16, 0.03, 0.16), (0, 0, 0), bs.mat("lens", (0.02, 0.02, 0.03), 0.1, 0.6), 0.07)
     lens.parent = phone
     lens.location = (-0.22, 0.06, 0.55)                 # on the back, top corner (faces the camera/bowl)
 
-    # ---------------- filming: phone up in front of his face, re-framing with little bouncy hops
-    beats = [  # t, phone-arm raise, phone-arm out, elbow, spine pitch, spine roll, squash
-        (0.00, PR, PO, PE, 4, 0, 1.00), (0.35, PR + 6, PO - 3, PE + 4, 6, -3, 0.97), (0.62, PR - 4, PO + 2, PE - 4, 2, 3, 1.03),
-        (0.95, PR + 8, PO - 2, PE + 2, 7, -2, 0.97), (1.30, PR + 2, PO, PE - 2, 4, 2, 1.02), (1.62, PR + 10, PO - 4, PE + 6, 8, -4, 0.96),
-        (1.90, PR + 4, PO, PE, 5, 0, 1.01), (2.40, PR + 2, PO, PE - 1, 6, 1, 1.00), (2.90, PR - 2, PO, PE - 3, 7, 0, 0.99),
-        (3.40, PR - 8, PO, PE - 6, 9, 0, 0.985), (4.20, PR - 10, PO, PE - 8, 10, 0, 0.985), (5.00, PR - 11, PO, PE - 8, 10, 0, 0.985)]
-    for t, rz, ro, el, pit, rol, sq in beats:
+    # ---------------- filming: both hands hold the phone by its sides, low in front of his chest (face stays
+    # visible above it), lens tipped toward the bowl; he re-frames with little bouncy hops
+    beats = [  # t, phone dx, dz, roll, spine pitch, spine roll, squash
+        (0.00, 0.00, 0.00, 0, 3, 0, 1.00), (0.35, 0.10, 0.10, -6, 4, -2, 0.97), (0.62, -0.08, -0.06, 5, 2, 2, 1.03),
+        (0.95, 0.12, 0.12, -8, 5, -2, 0.97), (1.30, 0.00, 0.02, 2, 3, 1, 1.02), (1.62, -0.10, 0.14, 7, 5, -3, 0.96),
+        (1.90, 0.02, 0.04, 0, 4, 0, 1.01), (2.40, 0.00, 0.00, 1, 4, 1, 1.00), (2.90, 0.00, -0.08, 0, 5, 0, 0.99),
+        (3.40, 0.00, -0.16, 0, 6, 0, 0.985), (4.20, 0.00, -0.20, 0, 6, 0, 0.985), (5.00, 0.00, -0.22, 0, 6, 0, 0.985)]
+    P0 = HERO + Vector(PHONE_C)
+    for t, dx, dz, rl, pit, rol, sq in beats:            # torso first, so the hands solve against it
         f = F(t)
-        h.fk(f, ["RArm", "RForeArm"], [arm(h, "R", rz, ro), [(LAT, el)]])
-        h.fk(f, ["LArm", "LForeArm"], [arm(h, "L", 6 + 4 * math.sin(t * 5)), [(LAT, -10)]])
         h.fk(f, ["Spine"], [[(LAT, pit), (FWD, rol)]])
         h.scale_key(f, "Spine", (2 - sq, sq, 2 - sq))
-        h.fk(f, ["Head"], [[(LAT, 10 + pit * 0.4)]])
+        h.fk(f, ["Head"], [[(LAT, 8 + pit * 0.4)]])
+
+    def bt(t):                                           # beats interpolated (smooth), for every sample
+        for a, b in zip(beats, beats[1:]):
+            if a[0] <= t <= b[0]:
+                u = smooth((t - a[0]) / (b[0] - a[0]))
+                return [a[i] + (b[i] - a[i]) * u for i in range(len(a))]
+        return list(beats[-1])
+
+    t = 0.0
+    while t <= T_END + 1e-6:
+        f = F(t)
+        _, dx, dz, rl = bt(t)[:4]
+        pc = P0 + Vector((dx, 0, dz))
+        rot = Euler((R(PHONE_TILT), R(rl), R(180)))
+        phone.location, phone.rotation_euler = pc, rot
+        phone.keyframe_insert("location", frame=f)
+        phone.keyframe_insert("rotation_euler", frame=f)
+        M = rot.to_matrix()
+        for side, sx in (("R", 1), ("L", -1)):         # wrists just outside the phone's long edges
+            wrist = pc + M @ Vector((-sx * PHONE_GRIP, 0.12, -0.15))
+            h.reach(f, side, wrist, pole=(sx * 1.0, 0.35, -1.0))
+        t += 0.05
     for t in (0.35, 0.95, 1.62):
         ev("tick", t)                                   # phone shutter taps
     s2k.blink(h, 0.8, "smile")
@@ -144,29 +165,109 @@ def build(w=270, h_=480, samples=6):
         pigeon_wings(pg, f, t, True, fl=lerp(5.0, 7.5, flare))
     f_land = F(T_PG_LAND) + 1
     pigeon_wings(pg, f_land + 4, T_PG_LAND, False)
-    an.kloc(pg.root, f_land + 4, tuple(PG_SPOT))
-    an.krot(pg.root, f_land + 4, (0, 0, R(-75)))
     ev("flap", T_PG_IN, t1=T_PG_LAND, rate=6.0)
     ev("swoop", T_PG_IN + 0.1)
     ev("step", T_PG_LAND)
-    # headphones jump from the table onto its head
-    hp = an.make_headphones(pg.model)
-    for part in hp:
+
+    # ---- it spots the headphones, hops over (in front of the bowl), picks them up by the band, tosses them
+    # ---- up and they drop onto its head; it wiggles them into place
+    tipl = Vector(pg.tip.location)
+    hp_c = Vector(htab.location)
+    band_r = 0.0114 * htab.scale[0]
+    grab_pt = hp_c + Vector((band_r * 0.95, 0.0, 0.0))            # right-hand edge of the band
+    yaw_h = R(-90)
+    pitch_g = R(55)                                                # bowing down to bite the band
+    root_grab = grab_pt - Euler((pitch_g, 0, yaw_h)).to_matrix() @ tipl
+    root_grab.z = TABLE_TOP
+    mid = Vector((0.75, -4.75, TABLE_TOP))
+    hops = [(T_PG_LAND + 0.12, PG_SPOT, mid, 0.45), (T_HOP2_0, mid, root_grab, 0.40)]
+    an.krot(pg.root, F(T_PG_LAND) + 6, (0, 0, R(-80)))
+    an.kloc(pg.root, F(T_PG_LAND) + 6, tuple(PG_SPOT))
+    an.krot(pg.root, F(T_PG_LAND + 0.10), (R(-8), 0, R(-95)))    # head up: notices them
+    for t0h, A, B, hgt in hops:
+        for k in range(0, 19):
+            u = k / 18
+            t = t0h + 0.18 * u
+            p = A + (B - A) * smooth(u)
+            p = Vector((p.x, p.y, TABLE_TOP + hgt * 4 * u * (1 - u)))
+            an.kloc(pg.root, F(t), tuple(p))
+            an.krot(pg.root, F(t), (R(-10 + 14 * u), 0, yaw_h))
+        ev("step", t0h + 0.18)
+    t_land2 = T_HOP2_0 + 0.18
+    an.krot(pg.root, F(t_land2), (0, 0, yaw_h))
+    an.krot(pg.root, F(T_BITE), (pitch_g, 0, yaw_h))               # bites the band
+    an.krot(pg.root, F(T_LIFT_HP), (R(-6), 0, yaw_h))             # lifts them, they dangle from its beak
+    an.krot(pg.root, F(T_TOSS) - 4, (R(14), 0, yaw_h))            # wind-up
+    an.krot(pg.root, F(T_TOSS) + 3, (R(-20), 0, yaw_h))           # flicks its head up
+    an.krot(pg.root, F(T_ON), (R(-4), 0, yaw_h))
+    an.krot(pg.root, F(T_ON + 0.03), (R(4), R(10), yaw_h))        # wiggle them into place
+    an.krot(pg.root, F(T_ON + 0.06), (0, R(-10), yaw_h))
+    an.krot(pg.root, F(T_END), (0, 0, yaw_h))
+    an.kloc(pg.root, F(T_END), tuple(root_grab))
+    ev("grab", T_BITE)
+    ev("swoop", T_TOSS)
+    ev("tick", T_ON)
+
+    # line the beak up exactly on the band edge at the bite: shift its keys from the second hop's landing on
+    from mathutils import Matrix, Quaternion
+    q_lie0 = Euler((0, 0, R(25))).to_quaternion()
+    edge = hp_c + q_lie0.to_matrix() @ Vector((band_r * 0.95, 0, 0))
+    sc.frame_set(F(T_BITE))
+    dlt = edge - pg.tip.matrix_world.translation
+    for fc in bs.fcurves(pg.root.animation_data.action):
+        if fc.data_path == "location" and fc.array_index < 2:
+            for kp in fc.keyframe_points:
+                f0 = F(T_HOP2_0)
+                if kp.co[0] >= f0:
+                    w = min(1.0, (kp.co[0] - f0) / (F(t_land2) - f0))
+                    kp.co[1] += dlt[fc.array_index] * w
+                    kp.handle_left[1] += dlt[fc.array_index] * w
+                    kp.handle_right[1] += dlt[fc.array_index] * w
+    pg.root.animation_data.action.fcurves.update() if hasattr(pg.root.animation_data.action, "fcurves") else None
+    sc.frame_set(F(T_BITE))
+    print("beak to band edge at the bite:", round((edge - pg.tip.matrix_world.translation).length, 3), "(z part", round(dlt.z, 2), ")")
+    # headphone motion: lying on the table -> in the beak (hanging) -> tossed in an arc -> on its head
+    htab.rotation_mode = "QUATERNION"
+    q_lie = Euler((0, 0, R(25))).to_quaternion()
+    q_hang = Quaternion((0, 0, 1), R(90)) @ Quaternion((0, 1, 0), R(-90))   # bitten edge up, ring facing the camera
+    hp_head = an.make_headphones(pg.model)                        # the copy that sits on its head
+    for part in hp_head:
         an.kvis(part, 1, False)
-        an.kvis(part, F(T_HP), True)
+        an.kvis(part, F(T_ON), True)
     for part in htab.children_recursive:
         an.kvis(part, 1, True)
-        an.kvis(part, F(T_HP), False)
-    an.krot(pg.root, F(T_HP) - 8, (R(-14), 0, R(-75)))     # bobs down to grab them
-    an.krot(pg.root, F(T_HP), (R(6), 0, R(-75)))
-    ev("grab", T_HP)
-    # pecks the bowl, one kernel gone per peck
-    for i, t in enumerate([T_PECK + 0.13 * k for k in range(5)]):
-        an.krot(pg.root, F(t), (R(42), 0, R(-80)))
-        an.krot(pg.root, F(t + 0.065), (R(-4), 0, R(-75)))
-        an.kvis(kernels[i], F(t) - 1, True)
-        an.kvis(kernels[i], F(t), False)
-        ev("tick", t)
+        an.kvis(part, F(T_ON), False)
+
+    def key_hp(f, loc, q, scl):
+        htab.location, htab.rotation_quaternion, htab.scale = loc, q, (scl,) * 3
+        for dp in ("location", "rotation_quaternion", "scale"):
+            htab.keyframe_insert(dp, frame=f)
+
+    key_hp(1, hp_c, q_lie, htab.scale[0])
+    key_hp(F(T_BITE), hp_c, q_lie, htab.scale[0])
+    s0 = htab.scale[0]
+    for f in range(F(T_BITE) + 1, F(T_TOSS) + 1):                # follows the beak tip, swinging to hang
+        sc.frame_set(f)
+        tip_w = pg.tip.matrix_world.translation.copy()
+        u = smooth((f - F(T_BITE)) / max(1, F(T_LIFT_HP) - F(T_BITE)))
+        q = q_lie.slerp(q_hang, u)
+        off = (q.to_matrix() @ Vector((band_r * 0.95 / s0 * s0, 0, 0)))   # the bitten point stays at the beak
+        key_hp(f, tip_w - off, q, s0)
+    sc.frame_set(F(T_ON))
+    cy, cz = -0.0205, 0.0745
+    Mh = pg.model.matrix_world @ Matrix.Translation((0, cy, cz))
+    loc_on, q_on, scl_on = Mh.decompose()
+    sc.frame_set(F(T_TOSS))
+    loc_t0 = htab.location.copy()
+    n = F(T_ON) - F(T_TOSS)
+    for k in range(1, n + 1):                                      # tossed: arcs up, spins, shrinks to fit
+        u = k / n
+        sc.frame_set(F(T_TOSS) + k)
+        Mh = pg.model.matrix_world @ Matrix.Translation((0, cy, cz))
+        loc_on = Mh.to_translation()
+        p = loc_t0 + (loc_on - loc_t0) * u + Vector((0, 0, 1.3 * 4 * u * (1 - u)))
+        q = q_hang.slerp(Mh.to_quaternion(), smooth(u)) @ Quaternion((0, 0, 1), R(360) * (1 - smooth(u)) * 0.0)
+        key_hp(F(T_TOSS) + k, p, q, s0 + (scl_on[0] - s0) * smooth(u))
 
     # ---------------- camera: phone's-eye view of the bowl, hard cut to the wide shot, slow push in
     cam = bs.add_camera((0, 0, 0), (0, 0, 1), lens=34)
