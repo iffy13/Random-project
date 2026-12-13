@@ -77,10 +77,25 @@ def handle_pos(theta):
     return HINGE + Euler((0, 0, theta)).to_matrix() @ Vector((HANDLE_R, -0.13, 0))
 
 
+def DY(t):
+    """How far in front of his stop he is (away from the counter): he walks in clear of it, turns toward the
+    camera first and only then steps back to his spot, so the far arm never swings into the counter."""
+    d = STAND_DY + (WALK_DY - STAND_DY) * (1 - smooth(max(0.0, (t - (T_WALK1 - 0.20)) / 0.40)))
+    d *= 1 - smooth((t - (T_TURNM0 - 0.10)) / (T_TURNM1 - T_TURNM0 + 0.12)) if t > T_WALK1 + 0.3 else 1.0
+    # he shuffles half a step away from the counter while he turns round to the microwave (his arm would sweep it)
+    u = (t - (T_TURNM0 - 0.10)) / (T_TURNM1 - T_TURNM0 + 0.12)
+    if 0.0 < u < 1.0:
+        d += TURN_DY * math.sin(math.pi * smooth(u))
+    u = (t - (T_BACK0 - 0.10)) / (T_BACK1 - T_BACK0 + 0.20)      # and again when he turns back to the camera
+    if 0.0 < u < 1.0:
+        d += TURN_DY * math.sin(math.pi * smooth(u))
+    return d
+
+
 def YAW(t):
     """Hero yaw once he has stopped: faces the camera, turns to the microwave, then back to the camera."""
     if t < T_TURN1:
-        return lerp(R(-90), R(-10), smooth((t - T_WALK1) / (T_TURN1 - T_WALK1)))
+        return lerp(R(-90), R(-10), smooth((t - (T_WALK1 - TURN_LEAD)) / (TURN_LEAD + 0.10)))
     if t < T_TURNM0:
         return R(-10) + R(2.0) * math.sin(2 * math.pi * (t - T_TURN1) / 1.2)
     if t < T_TURNM1:
@@ -183,7 +198,21 @@ def build_microwave():
     wall("bag_left", (0.04, 0.7, 1.0), (-0.43, 0, 0))
     wall("bag_right", (0.04, 0.7, 1.0), (0.43, 0, 0))
     wall("bag_bottom", (0.9, 0.7, 0.04), (0, 0, -0.48))
-    wall("bag_pad", (0.80, 0.60, 0.80), (0, 0, -0.09))              # crumpled paper the kernel rests on
+    pad = wall("bag_pad", (0.84, 0.64, 1.10), (0, 0, 0.05), bs.mat("popcorn_fill", (0.98, 0.93, 0.72), 0.9))  # popped corn up to the rim
+    # a heap of popped corn spilling over the rim; the one kernel ends up resting on top of it
+    an.kvis(pad, 1, False)
+    an.kvis(pad, F(T_KSHOW + 0.08), True)
+    import random as _r
+    rg = _r.Random(7)
+    for i in range(16):
+        a = 2 * math.pi * i / 16 + rg.uniform(-0.2, 0.2)
+        rr = 0.12 + 0.24 * ((i * 7) % 5) / 4
+        pf = an.kernel(f"bag_puff{i}", scale=0.26 + rg.uniform(-0.03, 0.04), sub=1, mat_idx=i % 2)
+        pf.parent = bag
+        pf.location = (rr * math.cos(a) * 0.95, rr * math.sin(a) * 0.75, 0.66 + 0.16 * (1 - rr / 0.36) + rg.uniform(-0.03, 0.03))
+        pf.rotation_euler = (rg.uniform(0, 6), rg.uniform(0, 6), rg.uniform(0, 6))
+        an.kvis(pf, 1, False)
+        an.kvis(pf, F(T_KSHOW + 0.08), True)
     wall("bag_stripe", (0.92, 0.02, 0.22), (0, -0.345, -0.12), stripe_m)
     flap = bs.empty("bag_lid_hinge", (0, 0.33, 0.5))                # the lid hinges along the back edge
     flap.parent = bag
@@ -209,6 +238,13 @@ FWD = (0, 1, 0)
 
 
 CHIN_POLE = tuple(float(x) for x in os.environ.get("CHIN_POLE", "0.5,-0.1,-1").split(","))
+KZ = float(os.environ.get("KZ", 0.72))   # kernel rests on top of the popcorn, above the rim
+WALK_DY = float(os.environ.get("WALK_DY", 1.3))
+TURN_LEAD = float(os.environ.get("TURN_LEAD", 0.45))
+WK_A = float(os.environ.get("WK_A", 34)); WK_K = float(os.environ.get("WK_K", 55))
+IDLE_SW = float(os.environ.get("IDLE_SW", 30)); IDLE_EL = float(os.environ.get("IDLE_EL", 0))
+TURN_DY = float(os.environ.get("TURN_DY", 1.3))
+STAND_DY = float(os.environ.get("STAND_DY", 0.35))
 REST_OUT = float(os.environ.get("REST_OUT", -10))
 WK_OUT = float(os.environ.get("WK_OUT", -10)); WK_OUTA = float(os.environ.get("WK_OUTA", -6))
 WK_ELB = float(os.environ.get("WK_ELB", 22)); WK_ELBA = float(os.environ.get("WK_ELBA", 14))
@@ -253,6 +289,60 @@ def walk(h, t0, t1, yaw_key=None, period=0.50, A=27.0, K=40.0, Aa=30.0, lean=5.0
         contacts.append(t)
         t += period / 2
     return contacts
+
+
+def push_bag_off_hand(h, bag, f0, f1, margin=0.04, step=2):
+    """The bag hangs off the holding hand through a constraint offset. The hand mesh is as big as the bag, so
+    measure (per frame, on the evaluated mesh) how far the hand's vertices sit inside the bag box and slide the
+    bag just clear of them along the bag's horizontal axis the hand is on. Smoothed so the bag never jitters."""
+    sc = bpy.context.scene
+    ao = bpy.data.objects["Object_61"]
+    names = [b.name for b in h.arm.pose.bones if "LeftForeArm_" in b.name or "LeftHand_" in b.name]
+    gis = [ao.vertex_groups[n].index for n in names if n in ao.vertex_groups]
+    ids = [v.index for v in ao.data.vertices if sum(g.weight for g in v.groups if g.group in gis) > 0.3]
+    half = (0.45, 0.35, 0.5)
+    frames = list(range(f0, f1 + 1, step))
+    base = {}
+    for fc in bs.fcurves(bag.animation_data.action):
+        if fc.data_path == "location":
+            for f in frames:
+                base.setdefault(f, [0, 0, 0])[fc.array_index] = fc.evaluate(f)
+    need = []
+    for f in frames:
+        sc.frame_set(f)
+        dg = bpy.context.evaluated_depsgraph_get()
+        Mi = bag.matrix_world.inverted()
+        e = ao.evaluated_get(dg)
+        me = e.to_mesh()
+        P = [Mi @ (e.matrix_world @ me.vertices[i].co) for i in ids]
+        e.to_mesh_clear()
+        ins = [p for p in P if abs(p.x) < half[0] + margin and abs(p.y) < half[1] + margin and -0.5 < p.z < 0.5 + margin]
+        best = Vector((0, 0, 0))
+        if ins:
+            c = sum(ins, Vector()) / len(ins)
+            opts = []
+            for a in (0, 1):
+                sg = 1 if c[a] > 0 else -1           # the hand is on this side: move the bag the other way
+                req = max(half[a] + margin - sg * p[a] for p in ins)
+                v = Vector((0, 0, 0)); v[a] = -sg * req * bag.scale[a]
+                opts.append(v)
+            best = min(opts, key=lambda v: v.length)
+        need.append(best)
+    # smooth: running max over +-6 frames, then average, so the bag eases out instead of popping
+    W = 4
+    mx = []
+    for i in range(len(need)):
+        win = need[max(0, i - W):i + W + 1]
+        mx.append(max(win, key=lambda v: v.length))
+    sm = []
+    for i in range(len(mx)):
+        win = mx[max(0, i - 3):i + 4]
+        sm.append(sum(win, Vector()) / len(win))
+    for f, v in zip(frames, sm):
+        b = base[f]
+        bag.location = (b[0] + v.x, b[1] + v.y, b[2] + v.z)
+        bag.keyframe_insert("location", frame=f)
+    print("bag pushed off the holding hand: max", round(max(v.length for v in sm), 3))
 
 
 def body_acting(h):
@@ -301,7 +391,7 @@ def build(w=270, h_=480, samples=6):
     ARMD = {s: [(FWD, h.sd[s] * (h.arms_down + REST_OUT))] for s in "RL"}
 
     # ---------------- walk in (FK) -> contacts for footsteps
-    contacts = walk(h, T_WALK0, T_WALK1, None)
+    contacts = walk(h, T_WALK0, T_WALK1, None, A=WK_A, K=WK_K)
     for c in contacts:
         ev("step", c + 0.05)
     # settle with a little bounce (overshoot), then relax everything
@@ -326,11 +416,12 @@ def build(w=270, h_=480, samples=6):
         fade = 1 - smooth((t - (T_WALK1 - 0.25)) / 0.25)
         bob = 0.09 * abs(math.cos(2 * math.pi * ph)) * fade
         sway = 0.05 * math.sin(2 * math.pi * ph) * fade
-        an.kloc(root, F(t), (lerp(x0, HERO_STOP.x, u), HERO_STOP.y + sway, bob))
-        an.krot(root, F(t), (0, 0, R(-90) + R(3) * math.sin(2 * math.pi * ph)))
+        dy = DY(t)                                     # walks in clear of the counter, steps in at the end
+        an.kloc(root, F(t), (lerp(x0, HERO_STOP.x, u), HERO_STOP.y - dy + sway, bob))
+        an.krot(root, F(t), (0, 0, (YAW(t) if t > T_WALK1 - TURN_LEAD else R(-90)) + R(3) * math.sin(2 * math.pi * ph) * fade))
     t = T_WALK1 + 0.03
     while t <= T_END + 0.001:                       # then the yaw schedule (camera -> microwave -> camera)
-        an.kloc(root, F(t), (HERO_STOP.x, HERO_STOP.y, 0.0))
+        an.kloc(root, F(t), (HERO_STOP.x, HERO_STOP.y - DY(t), 0.0))
         an.krot(root, F(t), (0, 0, YAW(t)))
         t += 0.03
 
@@ -462,8 +553,8 @@ def build(w=270, h_=480, samples=6):
     cA.use_offset = True
     an.kvis(k, 1, False)
     an.kvis(k, F(T_KSHOW + 0.18), True)
-    for tt, z, sc_ in ((T_KSHOW + 0.18, 0.10, 0.05), (T_KSHOW + 0.28, 0.58, 0.33), (T_KSHOW + 0.40, 0.36, 0.30),
-                       (T_KSHOW + 0.48, 0.42, 0.30), (T_KSHOW + 0.55, 0.36, 0.30)):
+    for tt, z, sc_ in ((T_KSHOW + 0.18, 0.30, 0.05), (T_KSHOW + 0.28, 0.75, 0.33), (T_KSHOW + 0.40, KZ, 0.30),
+                       (T_KSHOW + 0.48, KZ + 0.07, 0.30), (T_KSHOW + 0.55, KZ, 0.30)):
         an.kloc(k, F(tt), (0, 0, z))
         an.kscale(k, F(tt), sc_)
     ev("kernel_pop", T_KSHOW + 0.22)
@@ -518,6 +609,8 @@ def build(w=270, h_=480, samples=6):
         h.reach_cl(F(t), "R", carry_c + (c_low - carry_c) * u + hv, pR(t), probe_R, its=1, root=rf(t))
         t += 0.05
 
+    push_bag_off_hand(h, bag, F(T_GRAB) - 6, F(T_END))
+
     # ---------------- other hand: reaches into the bag and picks out the one kernel (cupped from above)
     seat, hopen = an.HAND_SEAT["L"], an.HAND_OPEN["L"]
     gpt, gbase = h.grip_point("L", seat)
@@ -528,6 +621,10 @@ def build(w=270, h_=480, samples=6):
     cB.influence = 1.0
     cB.keyframe_insert("influence", frame=F(T_GRIP))
     d = Vector((0.0, -0.10, -1.0)).normalized()
+    # while he faces the microwave the free arm hangs a little behind him so the hand stays out of the counter
+    IDLE_BACK = [(FWD, h.sd["L"] * (h.arms_down + REST_OUT)), (LAT, IDLE_SW)]
+    for tt in (T_TURNM1, T_BACK0 + 0.10):
+        h.fk(F(tt), ["LArm", "LForeArm"], [IDLE_BACK, [(LAT, IDLE_EL)]])
     h.fk(F(T_PRE - 0.55), ["LArm", "LForeArm"], [ARMD["L"], [(LAT, -8)]])
 
     def grip_cl(tt, G, od, its=2):
