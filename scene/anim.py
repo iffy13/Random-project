@@ -13,12 +13,12 @@ FPS = 30
 
 
 # ------------------------------------------------------------- scene setup
-def era_scene(era, w=540, h=960, samples=12, frames=150):
+def era_scene(era, w=540, h=960, samples=12, frames=150, fps=30):
     """Fresh scene with render settings and a colour grade per era ('2000', '2026', '2050')."""
     bs.reset()
     sc = bs.setup_render(w, h, samples=samples)
     sc.frame_start, sc.frame_end = 1, frames
-    sc.render.fps = FPS
+    sc.render.fps = fps
     sc.cycles.max_bounces = 3
     sc.cycles.use_adaptive_sampling = True
     bs.setup_world_and_lights()
@@ -126,6 +126,10 @@ class Hero:
         self.arm = bpy.data.objects[self.root["armature"]]
         self.root.location = loc
         self.root.rotation_euler = (0, 0, rot_z)
+        bpy.context.view_layer.update()
+        # static matrices: IK/FK must not read the live (animated) transform
+        self.rel = self.root.matrix_world.inverted() @ self.arm.matrix_world      # rig relative to the hero root
+        self.M_stop = self.root.matrix_world.copy() @ self.rel                      # rig in world, at the stop pose
         self.arms_down = arms_down
         self.bones = {}
         import re
@@ -161,6 +165,32 @@ class Hero:
     def arm_up(self, side, deg=165, out=0):
         return [((0, 1, 0), self.sd[side] * (self.arms_down + out)), ((1, 0, 0), -deg)]
 
+    def fk(self, frame, chain, deltas):
+        """FK pose a parent->child bone chain. chain: keys like ['RUpLeg','RLeg','RFoot'];
+        deltas: per bone a list of (world_axis, degrees), applied on top of the parent's POSED orientation.
+        """
+        arm = self.arm
+        rot_w = self.rel.to_quaternion().to_matrix()    # hero-local frame (axes are hero-local, yaw-free)
+        prev_posed = prev_rest = None
+        for key, dl in zip(chain, deltas):
+            pb = next(b for b in arm.pose.bones if b.name == self.bones[key])
+            Cr = rot_w @ pb.bone.matrix_local.to_3x3().normalized()
+            if prev_posed is None:
+                P = rot_w @ pb.parent.bone.matrix_local.to_3x3().normalized()   # parent assumed at rest
+                Pp, Pr = P, P
+            else:
+                Pp, Pr = prev_posed, prev_rest
+            Rd = Matrix.Identity(3)
+            for axis, deg in dl:
+                Rd = Matrix.Rotation(math.radians(deg), 3, Vector(axis)) @ Rd
+            Rrel = Pr.inverted() @ Cr
+            Cd = Rd @ Pp @ Rrel
+            B = Rrel.inverted() @ Pp.inverted() @ Cd
+            pb.rotation_mode = "QUATERNION"
+            pb.rotation_quaternion = B.to_quaternion()
+            pb.keyframe_insert("rotation_quaternion", frame=frame)
+            prev_posed, prev_rest = Cd, Cr
+
     def reach(self, frame, side, target, pole=(0, 0.25, -1.0)):
         """Keyframe a 2-bone IK reach: the wrist goes to world `target` (clamped to arm length).
 
@@ -169,9 +199,9 @@ class Hero:
         arm = self.arm
         up = next(b for b in arm.pose.bones if b.name == self.bones[side + "Arm"])
         fo = next(b for b in arm.pose.bones if b.name == self.bones[side + "ForeArm"])
-        mw = arm.matrix_world
+        mw = self.M_stop
         rot_w = mw.to_quaternion().to_matrix()
-        # joint positions at rest, carried to the hero's current world transform
+        # joint positions at rest, carried to the hero's stop-pose world transform
         S = mw @ up.bone.head_local
         E0 = mw @ up.bone.tail_local
         W0 = mw @ fo.bone.tail_local

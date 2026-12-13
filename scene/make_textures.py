@@ -82,8 +82,20 @@ def _sad(d, k):  # droopy eyes, frown
     d.arc([46 * k, 84 * k, 82 * k, 112 * k], 205, 335, fill=INK, width=int(2.6 * k))
 
 
+def _blink(d, k):  # eyes shut for a blink, normal smile
+    for cx in (53, 73):
+        d.line([((cx - 5) * k, 41 * k), ((cx + 5) * k, 41 * k)], fill=INK, width=int(2.6 * k))
+    d.arc([41 * k, 55 * k, 86 * k, 100 * k], 25, 155, fill=INK, width=int(2.6 * k))
+
+
+def _blinkdp(d, k):  # blink with the flat deadpan mouth
+    for cx in (53, 73):
+        d.line([((cx - 5) * k, 41 * k), ((cx + 5) * k, 41 * k)], fill=INK, width=int(2.6 * k))
+    d.line([(48 * k, 88 * k), (80 * k, 88 * k)], fill=INK, width=int(2.6 * k))
+
+
 def hero_face_diffuses():
-    for name, fn in (("scream", _scream), ("closed", _closed), ("deadpan", _deadpan), ("sad", _sad)):
+    for name, fn in (("scream", _scream), ("closed", _closed), ("deadpan", _deadpan), ("sad", _sad), ("blink", _blink), ("blinkdp", _blinkdp)):
         _hero_face(name, fn)
 
 
