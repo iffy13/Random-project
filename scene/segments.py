@@ -71,75 +71,114 @@ def build_hook():
 def build_2000():
     sc = an.era_scene("2000", frames=LEN["2000"])
     bs.build_room(table=False)
-    hinge, glow = an.rig_microwave()
-    h = an.Hero(loc=(0.4, 1.1, 0), rot_z=R(0))
+    hinge, glow, cav_glow = an.rig_microwave()
+    h = an.Hero(loc=(-0.1, 1.75, 0), rot_z=R(0))
     h.face(1, "deadpan")
-    # --- impatient waiting beside the microwave (frames 1-68): sway, glance at the microwave
+    P_BAG = Vector((-2.75, 2.45, 3.85))   # bag on the microwave plate
+    # --- impatient waiting beside the microwave (frames 1-68): slow sway, glance at the microwave
     for f in range(1, 70, 20):
         s = 1 if (f // 20) % 2 else -1
         an.krot(h.root, f, (0, 0, R(1.8) * s))
         h.pose(f, Head=[((0, 0, 1), (-28 if (f // 40) % 2 == 0 else -8))], RArm=h.arm_down("R"), LArm=h.arm_down("L"),
                RForeArm=[], LForeArm=[])
-    # microwave on: glow flicker, shaking door
+    # microwave on: glow flickers; then a ding and the door swings open
     for f in range(2, 68, 3):
-        glow.default_value = 0.5 + 0.25 * math.sin(f)
+        v = 0.5 + 0.25 * math.sin(f)
+        glow.default_value = v
         glow.keyframe_insert("default_value", frame=f)
+        cav_glow.default_value = 0.0
+        cav_glow.keyframe_insert("default_value", frame=f)
     glow.default_value = 0.0
     glow.keyframe_insert("default_value", frame=69)
-    bs.rot_bone  # (keep import used)
-    # --- ding: door swings open
+    cav_glow.default_value = 0.0
+    cav_glow.keyframe_insert("default_value", frame=69)
+    cav_glow.default_value = 0.45         # light inside comes on as the door opens
+    cav_glow.keyframe_insert("default_value", frame=74)
     hinge.rotation_euler = (0, 0, 0)
     hinge.keyframe_insert("rotation_euler", frame=69)
-    hinge.rotation_euler = (0, 0, R(-95))
+    hinge.rotation_euler = (0, 0, R(-100))
     hinge.keyframe_insert("rotation_euler", frame=78)
-    # --- reach in, bag, open it, kernel
-    h.pose(78, RArm=h.arm_down("R"), RForeArm=[])
-    h.pose(88, RArm=h.arm_fwd("R", 70), RForeArm=[((1, 0, 0), -10)])
+    # --- the bag is in the microwave; he reaches in with his left hand, grabs it, carries it back
     bag = bs.box("bag", (0.95, 0.35, 1.3), (0, 0, 0), bs.mat("bag", (0.93, 0.9, 0.78), 0.8), 0.06)
-    flap = bs.box("bag_flap", (0.95, 0.06, 0.35), (0, 0, 0.8), bs.mat("bag_flap", (0.88, 0.2, 0.2), 0.7), 0.03)
+    stripe = bs.box("bag_stripe", (0.97, 0.37, 0.3), (0, 0, -0.2), bs.mat("bag_stripe", (0.88, 0.2, 0.2), 0.7), 0.03)
+    flap = bs.box("bag_flap", (0.95, 0.06, 0.35), (0, 0, 0.78), bs.mat("bag_flap", (0.88, 0.2, 0.2), 0.7), 0.03)
+    stripe.parent = bag
     flap.parent = bag
-    c_bag = h.hand_attach(bag, "R", 0.8)
     an.kvis_tree(bag, 1, False)
-    an.kvis_tree(bag, 86, True)
-    an.kvis_tree(bag, 108, False)
+    an.kvis_tree(bag, 74, True)
+    an.kloc(bag, 74, tuple(P_BAG))
+    h.pose(70, LArm=h.arm_down("L"), LForeArm=[])
+    h.reach(76, "L", P_BAG + Vector((0.55, -0.35, 0.0)), pole=(0.3, 0.5, -1.0))   # arm goes out toward the microwave
+    h.reach(86, "L", P_BAG, pole=(0.3, 0.5, -1.0))                                  # hand arrives at the bag
+    c_bag = bag.constraints.new("COPY_LOCATION")
+    probe_L = h.probe("L", 0.8)
+    c_bag.target = probe_L
+    c_bag.use_offset = False
+    carry = Vector((-0.4, 0.95, 3.7))
+    h.reach(100, "L", carry, pole=(0.0, 0.3, -1.0))                                  # carries it to his chest
+    h.reach(108, "L", carry, pole=(0.0, 0.3, -1.0))
+    h.reach(118, "L", Vector((-1.3, 1.5, 2.4)), pole=(-0.6, 0.2, -1.0))             # lowers it to his side
+    # bag follows the hand only after the grab frame (influence switch), starting exactly where the hand is
+    sc.frame_set(87)
+    hp = Vector(probe_L.matrix_world.translation)
+    c_bag.influence = 0.0
+    c_bag.keyframe_insert("influence", frame=86)
+    c_bag.influence = 1.0
+    c_bag.keyframe_insert("influence", frame=87)
+    bag.location = tuple(P_BAG)
+    bag.keyframe_insert("location", frame=86)
+    bag.location = tuple(P_BAG - hp)   # unused while constraint is not in offset mode; keep key for clarity
+    an.const(bag)
+    c_bag.use_offset = True
+    c_bag_off = P_BAG - hp
+    bag.location = tuple(c_bag_off)
+    bag.keyframe_insert("location", frame=87)
+    an.const(bag)
+    an.krot(flap, 99, (0, 0, 0))
+    an.krot(flap, 104, (R(-120), 0, 0))
+    # --- right hand pulls the kernel out of the bag mouth, then raises it like treasure
+    sc.frame_set(104)
+    mouth = Vector(bag.matrix_world.translation) + Vector((0, 0, 0.75))
+    h.pose(96, RArm=h.arm_down("R"), RForeArm=[])
+    h.reach(106, "R", mouth + Vector((0.0, -0.1, 0.1)), pole=(0.3, 0.3, -1.0))
+    h.reach(110, "R", mouth + Vector((0.0, -0.1, 0.1)), pole=(0.3, 0.3, -1.0))
+    h.reach(122, "R", Vector((0.9, 1.2, 5.25)), pole=(0.5, 0.3, -1.0))             # overhead
+    h.reach(124, "R", Vector((0.9, 1.2, 5.25)), pole=(0.5, 0.3, -1.0))
     k = an.kernel("kernel", scale=0.42, sub=2, mat_idx=0)
-    k.location = (0, 0, 0.55)
+    k.location = (0, 0, 0.5)
     c_h = h.hand_attach(k, "R", 0.9)
     c_h.use_offset = True
     an.kvis(k, 1, False)
-    an.kvis(k, 100, True)
-    flap.rotation_euler = (0, 0, 0)
-    an.krot(flap, 90, (0, 0, 0))
-    an.krot(flap, 100, (R(-120), 0, 0))
-    h.pose(104, RArm=h.arm_fwd("R", 70), RForeArm=[((1, 0, 0), -10)])
-    h.pose(118, RArm=h.arm_up("R", 150, out=-10), RForeArm=[])   # raise it like treasure
-    h.pose(120, RArm=h.arm_up("R", 150, out=-10), RForeArm=[])
-    h.face(110, "closed")                                          # eyes shut to savour the moment
-    # --- pigeon snatches it at frame 126
+    an.kvis(k, 108, True)
+    an.kscale(k, 107, 0.05)
+    an.kscale(k, 111, 0.42)
+    an.const(k) if False else None
+    h.face(114, "closed")                                          # eyes shut to savour the moment
+    # --- pigeon snatches it at frame 128
     pg = an.Pigeon(kernel=False)
-    sc.frame_set(126)
+    sc.frame_set(128)
     kpos = Vector(k.matrix_world.translation)
     yaw = R(-90)
     snatch = kpos - tip_world_offset(pg, yaw)
     pg.root.rotation_euler = (0, 0, yaw)
-    an.kloc(pg.root, 112, (10.0, 1.2, 9.0))
-    an.krot(pg.root, 112, (R(10), 0, yaw))
-    an.kloc(pg.root, 126, tuple(snatch))
-    an.krot(pg.root, 126, (R(-8), 0, yaw))
-    an.kloc(pg.root, 142, (-10.0, 0.5, 8.0))
-    an.krot(pg.root, 142, (R(12), 0, yaw))
-    pg.fold(111)
-    pg.flap(112, 142, period=4, lift=60)
+    an.kloc(pg.root, 114, (10.0, 1.2, 9.0))
+    an.krot(pg.root, 114, (R(10), 0, yaw))
+    an.kloc(pg.root, 128, tuple(snatch))
+    an.krot(pg.root, 128, (R(-8), 0, yaw))
+    an.kloc(pg.root, 144, (-10.0, 0.5, 8.0))
+    an.krot(pg.root, 144, (R(12), 0, yaw))
+    pg.fold(113)
+    pg.flap(114, 144, period=4, lift=60)
     an.kvis_tree(pg.root, 1, False)
-    an.kvis_tree(pg.root, 111, True)
-    snatch_kernel(sc, k, c_h, pg, 126)
-    h.face(136, "sad")
-    h.pose(140, RArm=h.arm_up("R", 150, out=-10))
-    h.pose(150, RArm=h.arm_down("R"))
+    an.kvis_tree(pg.root, 113, True)
+    snatch_kernel(sc, k, c_h, pg, 128)
+    h.face(138, "sad")
+    h.reach(142, "R", Vector((0.9, 1.2, 5.25)), pole=(0.5, 0.3, -1.0))
+    h.pose(150, RArm=h.arm_down("R"), RForeArm=[])
     cam = bs.add_camera((0, 0, 0), (0, 0, 1), lens=30)
-    an.key_cam(cam, 1, (0.3, -10.8, 5.0), (0.3, 1.5, 4.0))
-    an.key_cam(cam, 150, (0.6, -9.6, 5.1), (0.6, 1.5, 4.2))
-    an.shake_cam(cam, 1, 150, lambda f: 0.0 if f < 122 else (0.10 if f < 134 else 0.0), seed=5, hz_scale=2.0)
+    an.key_cam(cam, 1, (-0.4, -10.8, 5.0), (-0.6, 1.5, 4.0))
+    an.key_cam(cam, 150, (-0.1, -9.8, 5.1), (-0.3, 1.5, 4.2))
+    an.shake_cam(cam, 1, 150, lambda f: 0.0 if f < 124 else (0.10 if f < 136 else 0.0), seed=5, hz_scale=2.0)
     return sc
 
 

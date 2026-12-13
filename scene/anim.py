@@ -161,6 +161,59 @@ class Hero:
     def arm_up(self, side, deg=165, out=0):
         return [((0, 1, 0), self.sd[side] * (self.arms_down + out)), ((1, 0, 0), -deg)]
 
+    def reach(self, frame, side, target, pole=(0, 0.25, -1.0)):
+        """Keyframe a 2-bone IK reach: the wrist goes to world `target` (clamped to arm length).
+
+        Works in world space and keys both the upper-arm and forearm pose bones at `frame`.
+        """
+        arm = self.arm
+        up = next(b for b in arm.pose.bones if b.name == self.bones[side + "Arm"])
+        fo = next(b for b in arm.pose.bones if b.name == self.bones[side + "ForeArm"])
+        mw = arm.matrix_world
+        rot_w = mw.to_quaternion().to_matrix()
+        # joint positions at rest, carried to the hero's current world transform
+        S = mw @ up.bone.head_local
+        E0 = mw @ up.bone.tail_local
+        W0 = mw @ fo.bone.tail_local
+        L1, L2 = (E0 - S).length, (W0 - E0).length
+        T = Vector(target)
+        d = (T - S).length
+        dmax = (L1 + L2) * 0.97
+        if d > dmax:
+            T = S + (T - S) * (dmax / d)
+            d = dmax
+        u = (T - S).normalized()
+        a = (L1 * L1 - L2 * L2 + d * d) / (2 * d)
+        h = math.sqrt(max(L1 * L1 - a * a, 1e-6))
+        p = Vector(pole)
+        p = (p - u * p.dot(u))
+        p = p.normalized() if p.length > 1e-6 else Vector((0, 0, -1))
+        E = S + u * a + p * h
+        # upper arm
+        Cr_u = rot_w @ up.bone.matrix_local.to_3x3().normalized()
+        R_u = (Cr_u @ Vector((0, 1, 0))).rotation_difference((E - S).normalized()).to_matrix()
+        Cd_u = R_u @ Cr_u
+        up.rotation_mode = "QUATERNION"
+        up.rotation_quaternion = (Cr_u.inverted() @ Cd_u).to_quaternion()
+        up.keyframe_insert("rotation_quaternion", frame=frame)
+        # forearm (child of the upper arm: account for the parent's posed orientation)
+        Cr_f = rot_w @ fo.bone.matrix_local.to_3x3().normalized()
+        Rrel = Cr_u.inverted() @ Cr_f
+        R_f = (Cr_f @ Vector((0, 1, 0))).rotation_difference((T - E).normalized()).to_matrix()
+        Cd_f = R_f @ Cr_f
+        fo.rotation_mode = "QUATERNION"
+        fo.rotation_quaternion = (Rrel.inverted() @ Cd_u.inverted() @ Cd_f).to_quaternion()
+        fo.keyframe_insert("rotation_quaternion", frame=frame)
+
+    def probe(self, side, head_tail=0.8):
+        """Empty that rides on the hand bone; read .matrix_world after frame_set to get the hand position."""
+        e = bs.empty("probe_" + side)
+        c = e.constraints.new("COPY_LOCATION")
+        c.target = self.arm
+        c.subtarget = self.bones[side + "Hand"]
+        c.head_tail = head_tail
+        return e
+
     def hand_attach(self, obj, side, head_tail=0.75):
         """Make obj follow the hand bone (Copy Location). Returns the constraint (animate .influence)."""
         c = obj.constraints.new("COPY_LOCATION")
@@ -323,7 +376,15 @@ def rig_microwave():
     door.parent = h
     door.matrix_parent_inverse = Matrix.Identity(4)
     door.matrix_world = mw
+    # dark cavity behind the door so the open microwave has an inside
+    cav_m = bs.mat("mw_cavity", (0.05, 0.05, 0.06), 0.4)
+    cb = cav_m.node_tree.nodes["Principled BSDF"]
+    cb.inputs["Emission Color"].default_value = (1.0, 0.85, 0.5, 1)
+    cb.inputs["Emission Strength"].default_value = 0.0
+    bs.box("mw_cavity", (1.9, 0.03, 1.5), (-2.75, 2.685, 4.15), cav_m, 0.0)
+    plate = bs.mat("mw_plate", (0.8, 0.85, 0.9), 0.2)
+    bs.box("mw_plate", (1.5, 0.7, 0.05), (-2.75, 2.45, 3.45), plate, 0.02)
     glass = bpy.data.materials["mw_glass"].node_tree.nodes["Principled BSDF"]
     glass.inputs["Emission Color"].default_value = (1.0, 0.82, 0.45, 1)
     glass.inputs["Emission Strength"].default_value = 0.0
-    return h, glass.inputs["Emission Strength"]
+    return h, glass.inputs["Emission Strength"], cb.inputs["Emission Strength"]
