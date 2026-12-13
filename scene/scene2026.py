@@ -55,7 +55,8 @@ def pigeon_wings(pg, f, t, flying, fl=5.5, span=1.0):
         hg.rotation_mode = "ZYX"
         if flying:
             up = 15 + 60 * math.sin(2 * math.pi * fl * t)
-            hg.rotation_euler = (0, R(-up if sd_ == "R" else up), R(-88 if sd_ == "R" else 88))
+            sp = 88 * min(1.0, 0.25 + span)                     # wings unfold as they open
+            hg.rotation_euler = (0, R((-up if sd_ == "R" else up) * min(1.0, 0.2 + span)), R(-sp if sd_ == "R" else sp))
             hg.scale = (1 + (s2k.WING_S - 1) * span,) * 3
         else:
             hg.rotation_euler = (0, 0, 0)
