@@ -30,8 +30,8 @@ NF = int(round(T_END * FPS))
 T_CUT = 1.10                          # phone POV -> wide shot
 T_DUSK0, T_DUSK1 = 1.9, 3.4           # time passes: light goes orange, popcorn goes cold
 T_PG_IN, T_PG_LAND = 3.15, 3.95       # pigeon flies in, lands on the table
-T_HOP2_0 = 4.28                       # second hop, over to the headphones
-T_BITE, T_LIFT_HP = 4.58, 4.70       # bites the band, lifts them
+T_HOP2_0 = 4.20                       # second hop, over to the headphones
+T_BITE, T_LIFT_HP = 4.44, 4.70       # bites the band, lifts them
 T_TOSS, T_ON = 4.80, 4.95             # tosses them up; they land on its head
 TABLE_TOP = 2.525
 HERO = Vector((0.0, -0.4, 0.0))
@@ -40,7 +40,7 @@ PG_SPOT = Vector((1.85, -3.85, TABLE_TOP))
 REST_OUT = s2k.REST_OUT
 PHONE_C = tuple(float(x) for x in os.environ.get("PHONE_C", "0.05,-1.45,3.55").split(","))   # phone centre vs his feet
 PHONE_TILT = float(os.environ.get("PHONE_TILT", -22))
-PHONE_GRIP = float(os.environ.get("PHONE_GRIP", 0.62))
+PHONE_GRIP = float(os.environ.get("PHONE_GRIP", 0.70))
 
 
 def arm(h, side, raise_fwd=0.0, out=0.0):
@@ -101,23 +101,26 @@ def build(w=270, h_=480, samples=6):
         (1.90, 0.02, 0.04, 0, 4, 0, 1.01), (2.40, 0.00, 0.00, 1, 4, 1, 1.00), (2.90, 0.00, -0.08, 0, 5, 0, 0.99),
         (3.40, 0.00, -0.16, 0, 6, 0, 0.985), (4.20, 0.00, -0.20, 0, 6, 0, 0.985), (5.00, 0.00, -0.22, 0, 6, 0, 0.985)]
     P0 = HERO + Vector(PHONE_C)
-    for t, dx, dz, rl, pit, rol, sq in beats:            # torso first, so the hands solve against it
-        f = F(t)
-        h.fk(f, ["Spine"], [[(LAT, pit), (FWD, rol)]])
-        h.scale_key(f, "Spine", (2 - sq, sq, 2 - sq))
-        h.fk(f, ["Head"], [[(LAT, 8 + pit * 0.4)]])
 
-    def bt(t):                                           # beats interpolated (smooth), for every sample
-        for a, b in zip(beats, beats[1:]):
+    def bt(t):                                           # one continuous curve through the beats (no stops)
+        n = len(beats)
+        for k in range(n - 1):
+            a, b = beats[k], beats[k + 1]
             if a[0] <= t <= b[0]:
-                u = smooth((t - a[0]) / (b[0] - a[0]))
-                return [a[i] + (b[i] - a[i]) * u for i in range(len(a))]
+                p0, p3 = beats[max(0, k - 1)], beats[min(n - 1, k + 2)]
+                u = (t - a[0]) / (b[0] - a[0])
+                u2, u3 = u * u, u * u * u
+                return [0.5 * (2 * a[i] + (-p0[i] + b[i]) * u + (2 * p0[i] - 5 * a[i] + 4 * b[i] - p3[i]) * u2
+                               + (-p0[i] + 3 * a[i] - 3 * b[i] + p3[i]) * u3) for i in range(len(a))]
         return list(beats[-1])
 
     t = 0.0
     while t <= T_END + 1e-6:
         f = F(t)
-        _, dx, dz, rl = bt(t)[:4]
+        _, dx, dz, rl, pit, rol, sq = bt(t)
+        h.fk(f, ["Spine"], [[(LAT, pit), (FWD, rol)]])
+        h.scale_key(f, "Spine", (2 - sq, sq, 2 - sq))
+        h.fk(f, ["Head"], [[(LAT, 8 + pit * 0.4)]])
         pc = P0 + Vector((dx, 0, dz))
         rot = Euler((R(PHONE_TILT), R(rl), R(180)))
         phone.location, phone.rotation_euler = pc, rot
@@ -125,9 +128,9 @@ def build(w=270, h_=480, samples=6):
         phone.keyframe_insert("rotation_euler", frame=f)
         M = rot.to_matrix()
         for side, sx in (("R", 1), ("L", -1)):         # wrists just outside the phone's long edges
-            wrist = pc + M @ Vector((-sx * PHONE_GRIP, 0.12, -0.15))
+            wrist = pc + M @ Vector((-sx * PHONE_GRIP, -0.22, -0.15))   # his side of the phone, outside the edge
             h.reach(f, side, wrist, pole=(sx * 1.0, 0.35, -1.0))
-        t += 0.05
+        t += 0.03
     for t in (0.35, 0.95, 1.62):
         ev("tick", t)                                   # phone shutter taps
     s2k.blink(h, 0.8, "smile")
@@ -196,6 +199,11 @@ def build(w=270, h_=480, samples=6):
     t_land2 = T_HOP2_0 + 0.18
     an.krot(pg.root, F(t_land2), (0, 0, yaw_h))
     an.krot(pg.root, F(T_BITE), (pitch_g, 0, yaw_h))               # bites the band
+    back = Vector((0.45, -0.55, 0.0))                              # steps back from the bowl before lifting
+    an.kloc(pg.root, F(T_BITE + 0.04), tuple(root_grab))
+    an.kloc(pg.root, F(T_BITE + 0.12), tuple(root_grab + back * 0.55 + Vector((0, 0, 0.12))))   # little hop back
+    an.kloc(pg.root, F(T_BITE + 0.20), tuple(root_grab + back))
+    an.krot(pg.root, F(T_BITE + 0.20), (R(30), 0, yaw_h))         # still bowed, headphones dragging off the table
     an.krot(pg.root, F(T_LIFT_HP), (R(-6), 0, yaw_h))             # lifts them, they dangle from its beak
     an.krot(pg.root, F(T_TOSS) - 4, (R(14), 0, yaw_h))            # wind-up
     an.krot(pg.root, F(T_TOSS) + 3, (R(-20), 0, yaw_h))           # flicks its head up
@@ -203,7 +211,7 @@ def build(w=270, h_=480, samples=6):
     an.krot(pg.root, F(T_ON + 0.03), (R(4), R(10), yaw_h))        # wiggle them into place
     an.krot(pg.root, F(T_ON + 0.06), (0, R(-10), yaw_h))
     an.krot(pg.root, F(T_END), (0, 0, yaw_h))
-    an.kloc(pg.root, F(T_END), tuple(root_grab))
+    an.kloc(pg.root, F(T_END), tuple(root_grab + back))
     ev("grab", T_BITE)
     ev("swoop", T_TOSS)
     ev("tick", T_ON)
