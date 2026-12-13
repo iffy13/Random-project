@@ -35,10 +35,10 @@ T_PECK = 4.45                         # starts eating
 TABLE_TOP = 2.525
 HERO = Vector((0.0, -0.4, 0.0))
 BOWL = Vector((0.2, -3.6, TABLE_TOP))
-PG_SPOT = Vector((1.45, -3.75, TABLE_TOP))
+PG_SPOT = Vector((1.85, -3.85, TABLE_TOP))
 REST_OUT = s2k.REST_OUT
-PR = float(os.environ.get("PR", 95)); PO = float(os.environ.get("PO", 22)); PE = float(os.environ.get("PE", -50))
-PHONE_OFF = tuple(float(x) for x in os.environ.get("PHONE_OFF", "0,-0.45,0.2").split(","))
+PR = float(os.environ.get("PR", 72)); PO = float(os.environ.get("PO", 2)); PE = float(os.environ.get("PE", -62))
+PHONE_OFF = tuple(float(x) for x in os.environ.get("PHONE_OFF", "-0.1,-0.40,0.30").split(","))
 
 
 def arm(h, side, raise_fwd=0.0, out=0.0):
@@ -71,10 +71,16 @@ def build(w=270, h_=480, samples=6):
     for i in range(8):
         bs.box(f"win_slat{i}", (2.5, 0.12, 0.3), (3.8, 4.55, 5.2 + i * 0.4), slat, 0.03)
     bowl, kernels = an.make_bowl(n_kernels=55, loc=tuple(BOWL), radius=0.85)
-    htab = bs.empty("hp_table", (-1.2, -4.0, TABLE_TOP + 0.2))
+    # his headphones lying on the table, left of the bowl (the helper builds them around a pigeon's head
+    # position, so re-centre the parts on the empty)
+    htab = bs.empty("hp_table", (-1.05, -4.45, TABLE_TOP + 0.07))
     htab.scale = (55, 55, 55)
-    htab.rotation_euler = (R(90), 0, R(15))
+    htab.rotation_euler = (0, 0, R(25))                  # lying flat on the table
     an.make_headphones_on(htab)
+    for part in htab.children:
+        part.location = (part.location.x, 0.0, 0.0)
+    # a front wall behind the wide camera, so the phone's-eye shot sees a room and not the sky colour
+    bs.box("wall_front", (30, 0.3, 12), (0, -13.0, 6), bpy.data.materials["wall"], 0)
 
     h = an.Hero(loc=tuple(HERO), rot_z=0, arms_down=24)
     sc.render.fps, sc.render.fps_base = FPS, 1.0          # importers reset fps
@@ -84,6 +90,9 @@ def build(w=270, h_=480, samples=6):
     c_p.use_offset = True
     phone.location = PHONE_OFF
     phone.rotation_euler = (R(-28), 0, R(180))          # screen toward him, lens toward the bowl
+    lens = bs.box("phone_lens", (0.16, 0.03, 0.16), (0, 0, 0), bs.mat("lens", (0.02, 0.02, 0.03), 0.1, 0.6), 0.07)
+    lens.parent = phone
+    lens.location = (-0.22, 0.06, 0.55)                 # on the back, top corner (faces the camera/bowl)
 
     # ---------------- filming: phone up in front of his face, re-framing with little bouncy hops
     beats = [  # t, phone-arm raise, phone-arm out, elbow, spine pitch, spine roll, squash
@@ -129,7 +138,7 @@ def build(w=270, h_=480, samples=6):
         p = (1 - u) ** 2 * P0 + 2 * (1 - u) * u * P1 + u ** 2 * P2       # gliding arc down to the table
         flare = smooth((u - 0.75) / 0.25)                                    # pulls up to land
         pg.root.location = p
-        pg.root.rotation_euler = (R(lerp(12, -18, flare)), 0, R(-100))
+        pg.root.rotation_euler = (R(lerp(12, -18, flare)), R(lerp(-28, 0, flare)), R(-100))   # banks into the turn
         pg.root.keyframe_insert("location", frame=f)
         pg.root.keyframe_insert("rotation_euler", frame=f)
         pigeon_wings(pg, f, t, True, fl=lerp(5.0, 7.5, flare))
@@ -153,7 +162,7 @@ def build(w=270, h_=480, samples=6):
     ev("grab", T_HP)
     # pecks the bowl, one kernel gone per peck
     for i, t in enumerate([T_PECK + 0.13 * k for k in range(5)]):
-        an.krot(pg.root, F(t), (R(34), 0, R(-75)))
+        an.krot(pg.root, F(t), (R(42), 0, R(-80)))
         an.krot(pg.root, F(t + 0.065), (R(-4), 0, R(-75)))
         an.kvis(kernels[i], F(t) - 1, True)
         an.kvis(kernels[i], F(t), False)
@@ -162,9 +171,9 @@ def build(w=270, h_=480, samples=6):
     # ---------------- camera: phone's-eye view of the bowl, hard cut to the wide shot, slow push in
     cam = bs.add_camera((0, 0, 0), (0, 0, 1), lens=34)
     an.key_cam(cam, F(0.0), (0.2, -2.0, 4.3), (0.2, -3.6, 2.9), lens=30)       # phone's-eye view
-    an.key_cam(cam, F(T_CUT) - 1, (0.25, -2.1, 4.25), (0.2, -3.6, 2.9), lens=32)
-    an.key_cam(cam, F(T_CUT), (0.6, -10.5, 6.6), (0.3, -1.6, 3.7), lens=34)
-    an.key_cam(cam, F(T_END), (0.7, -9.4, 6.3), (0.5, -1.8, 3.6), lens=36)
+    an.key_cam(cam, F(T_CUT) - 1, (0.45, -2.25, 4.05), (0.15, -3.6, 2.9), lens=34)
+    an.key_cam(cam, F(T_CUT), (0.6, -9.6, 7.4), (0.4, -2.0, 3.9), lens=36)
+    an.key_cam(cam, F(T_END), (0.8, -8.6, 7.0), (0.6, -2.2, 3.7), lens=38)
     for fc in bs.fcurves(cam.animation_data.action):
         for kp in fc.keyframe_points:
             kp.interpolation = "CONSTANT" if abs(kp.co[0] - (F(T_CUT) - 1)) < 0.5 else "LINEAR"
