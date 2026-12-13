@@ -39,6 +39,7 @@ HERO = Vector((0.0, -0.4, 0.0))
 BOWL = Vector((0.2, -3.6, TABLE_TOP))
 PG_SPOT = Vector((1.85, -3.85, TABLE_TOP))
 REST_OUT = s2k.REST_OUT
+HP_S = float(os.environ.get("HP_S", 26))      # headset size
 PHONE_C = tuple(float(x) for x in os.environ.get("PHONE_C", "0.05,-1.45,3.55").split(","))   # phone centre vs his feet
 PHONE_TILT = float(os.environ.get("PHONE_TILT", -22))
 PHONE_GRIP = float(os.environ.get("PHONE_GRIP", 0.70))
@@ -77,8 +78,8 @@ def build(w=270, h_=480, samples=6):
     bowl, kernels = an.make_bowl(n_kernels=55, loc=tuple(BOWL), radius=0.85)
     # his headphones lying on the table, left of the bowl (the helper builds them around a pigeon's head
     # position, so re-centre the parts on the empty)
-    htab = bs.empty("hp_table", (-1.55, -4.25, TABLE_TOP + 0.57))
-    htab.scale = (55, 55, 55)
+    htab = bs.empty("hp_table", (-1.55, -4.2, TABLE_TOP + 0.0103 * HP_S))
+    htab.scale = (HP_S, HP_S, HP_S)
     htab.rotation_euler = (0, 0, R(25))                  # standing on its ear-cups, band arched up
     an.make_headphones_on(htab)
     for part in htab.children:
@@ -191,7 +192,7 @@ def build(w=270, h_=480, samples=6):
     band_r = 0.0114 * htab.scale[0]
     grab_pt = hp_c + Vector((0.0, 0.0, band_r * 0.95))            # top of the band
     yaw_h = R(-115)
-    pitch_g = R(15)                                                # bowing down to bite the band
+    pitch_g = R(38)                                                # bowing down to bite the band
     root_grab = grab_pt - Euler((pitch_g, 0, yaw_h)).to_matrix() @ tipl
     root_grab.z = TABLE_TOP
     mid = Vector((0.75, -4.75, TABLE_TOP))
@@ -251,7 +252,7 @@ def build(w=270, h_=480, samples=6):
     q_lie = Euler((0, 0, R(25))).to_quaternion()
     q_hang = Quaternion()                                          # hangs from the top of the band, facing the camera
     hp_head = an.make_headphones(pg.model)                        # the copy that sits on its head
-    HK = 1.8                                                       # comedy-big on the pigeon (keeps its size in the throw)
+    HK = HP_S / pg.model.scale[0]                                  # same size on its head as on the table
     for part in hp_head:
         part.location = Vector((0, -0.0205, 0.0745)) + (part.location - Vector((0, -0.0205, 0.0745))) * HK
         part.scale = part.scale * HK
