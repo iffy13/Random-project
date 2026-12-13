@@ -208,6 +208,12 @@ UP = (0, 0, 1)
 FWD = (0, 1, 0)
 
 
+CHIN_POLE = tuple(float(x) for x in os.environ.get("CHIN_POLE", "0.5,-0.1,-1").split(","))
+REST_OUT = float(os.environ.get("REST_OUT", -10))
+WK_OUT = float(os.environ.get("WK_OUT", -10)); WK_OUTA = float(os.environ.get("WK_OUTA", -6))
+WK_ELB = float(os.environ.get("WK_ELB", 22)); WK_ELBA = float(os.environ.get("WK_ELBA", 14))
+
+
 def walk(h, t0, t1, yaw_key=None, period=0.50, A=27.0, K=40.0, Aa=30.0, lean=5.0):
     """Cartoon 'rubber' walk: big leg and arm swing, forward lean, torso roll/yaw, head counter-motion, and
     squash & stretch on every footfall; arms lag behind the torso (overlap). Returns foot-contact times."""
@@ -228,9 +234,9 @@ def walk(h, t0, t1, yaw_key=None, period=0.50, A=27.0, K=40.0, Aa=30.0, lean=5.0
             # arms lag the legs by ~0.1 cycle and overshoot (follow-through)
             pa = (ph + off - 0.10) % 1.0
             sw = Aa * (math.sin(2 * math.pi * pa) + 0.18 * math.sin(4 * math.pi * pa + 0.6)) * (1 if side == "R" else -1)
-            out = 18 + 5 * abs(math.sin(2 * math.pi * pa))                     # arms fling outward as they swing
+            out = WK_OUT + WK_OUTA * abs(math.sin(2 * math.pi * pa))           # arms fling outward as they swing
             sd = h.sd[side]
-            elbow = -(22 + 14 * max(0.0, math.sin(2 * math.pi * (pa + 0.25))))
+            elbow = -(WK_ELB + WK_ELBA * max(0.0, math.sin(2 * math.pi * (pa + 0.25))))
             h.fk(f, [side + "Arm", side + "ForeArm"], [[(FWD, sd * (h.arms_down + out)), (LAT, -sw)], [(LAT, elbow)]])
         # torso: lean, roll toward the planted foot, yaw against the legs; head counter-rotates and bobs
         roll = 3.5 * math.sin(2 * math.pi * ph)
@@ -292,7 +298,7 @@ def build(w=270, h_=480, samples=6):
     hero = an.Hero(loc=tuple(HERO_STOP), rot_z=R(-10), arms_down=24)
     h = hero
     h.face(1, "deadpan")
-    ARMD = {s: [(FWD, h.sd[s] * h.arms_down)] for s in "RL"}
+    ARMD = {s: [(FWD, h.sd[s] * (h.arms_down + REST_OUT))] for s in "RL"}
 
     # ---------------- walk in (FK) -> contacts for footsteps
     contacts = walk(h, T_WALK0, T_WALK1, None)
@@ -328,15 +334,19 @@ def build(w=270, h_=480, samples=6):
         an.krot(root, F(t), (0, 0, YAW(t)))
         t += 0.03
 
+    if os.environ.get("WALK_TEST"):
+        bpy.context.scene.frame_end = F(2.0)
+        bpy.ops.wm.save_as_mainfile(filepath=os.environ["WALK_TEST"])
+        return
     # ---------------- waiting: breathing, hand to chin with a couple of impatient taps
     for i, t in enumerate([x * 0.4 for x in range(0, 14)]):
         h.fk(F(t + 0.2), ["Spine2"], [[(LAT, 0.7 if i % 2 == 0 else -0.5)]])
     chin = Vector((-0.55, 1.5, 4.25))
     h.reach(F(1.35), "R", Vector((-0.45, 1.8, 3.0)), pole=(0.4, 0.2, -1))
-    h.reach(F(1.6), "R", chin, pole=(0.5, -0.1, -1))
+    h.reach(F(1.6), "R", chin, pole=CHIN_POLE)
     for k_ in range(2):
-        h.reach(F(1.70 + 0.17 * k_), "R", chin + Vector((0, 0, -0.09)), pole=(0.5, -0.1, -1))
-        h.reach(F(1.78 + 0.17 * k_), "R", chin, pole=(0.5, -0.1, -1))
+        h.reach(F(1.70 + 0.17 * k_), "R", chin + Vector((0, 0, -0.09)), pole=CHIN_POLE)
+        h.reach(F(1.78 + 0.17 * k_), "R", chin, pole=CHIN_POLE)
     h.reach(F(2.22), "R", Vector((-0.45, 1.8, 3.0)), pole=(0.4, 0.2, -1))
     for t in (1.1, 1.95, 3.7):
         blink(h, t, "deadpan")
