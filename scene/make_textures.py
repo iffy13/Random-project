@@ -38,25 +38,53 @@ def face_scream():
     save(im, "face_scream.png", (W, H))
 
 
-def hero_scream_diffuse():
-    """Copy of the hero's own diffuse map with the face square repainted as a scream (same layout as the smile)."""
+def _hero_face(name, painter):
+    """Copy of the hero's own diffuse map with the face square repainted (same layout as the smile)."""
     src = os.path.join(OUT, "hero", "diffuse.png")
     im = Image.open(src).convert("RGB")
     X0, Y0, N = 895, 0, 128  # face square in the 1024x512 map
     k = 8
     sq = Image.new("RGB", (N * k, N * k), (229, 228, 223))
-    d = ImageDraw.Draw(sq)
-    ink = (14, 14, 14)
-    for cx in (53, 73):  # wide-open eyes where the smile's eyes are
-        d.ellipse([(cx - 5.5) * k, 29 * k, (cx + 5.5) * k, 53 * k], fill=ink)
-        d.ellipse([(cx - 2.2) * k, 36 * k, (cx + 2.2) * k, 43 * k], fill=(240, 240, 238))
-    d.line([(46 * k, 22 * k), (60 * k, 26 * k)], fill=ink, width=3 * k)  # raised brows
-    d.line([(66 * k, 26 * k), (80 * k, 22 * k)], fill=ink, width=3 * k)
-    d.ellipse([52 * k, 66 * k, 76 * k, 104 * k], fill=(35, 12, 14))  # open mouth
-    d.ellipse([55 * k, 88 * k, 73 * k, 101 * k], fill=(176, 62, 72))  # tongue
+    painter(ImageDraw.Draw(sq), k)
     im.paste(sq.resize((N, N), Image.LANCZOS), (X0, Y0))
     # the GLB embeds this atlas flipped vertically relative to the PNG in the Sketchfab zip
-    ImageOps.flip(im).save(os.path.join(OUT, "hero", "diffuse_scream.png"))
+    ImageOps.flip(im).save(os.path.join(OUT, "hero", f"diffuse_{name}.png"))
+
+
+INK = (14, 14, 14)
+
+
+def _scream(d, k):
+    for cx in (53, 73):
+        d.ellipse([(cx - 5.5) * k, 29 * k, (cx + 5.5) * k, 53 * k], fill=INK)
+        d.ellipse([(cx - 2.2) * k, 36 * k, (cx + 2.2) * k, 43 * k], fill=(240, 240, 238))
+    d.line([(46 * k, 22 * k), (60 * k, 26 * k)], fill=INK, width=3 * k)
+    d.line([(66 * k, 26 * k), (80 * k, 22 * k)], fill=INK, width=3 * k)
+    d.ellipse([52 * k, 66 * k, 76 * k, 104 * k], fill=(35, 12, 14))
+    d.ellipse([55 * k, 88 * k, 73 * k, 101 * k], fill=(176, 62, 72))
+
+
+def _closed(d, k):  # blissful closed eyes + smile
+    for cx in (53, 73):
+        d.arc([(cx - 7) * k, 33 * k, (cx + 7) * k, 49 * k], 200, 340, fill=INK, width=int(2.6 * k))
+    d.arc([41 * k, 55 * k, 86 * k, 100 * k], 25, 155, fill=INK, width=int(2.6 * k))
+
+
+def _deadpan(d, k):  # dot eyes, flat mouth
+    for cx in (53, 73):
+        d.ellipse([(cx - 3.2) * k, 34 * k, (cx + 3.2) * k, 46 * k], fill=INK)
+    d.line([(48 * k, 88 * k), (80 * k, 88 * k)], fill=INK, width=int(2.6 * k))
+
+
+def _sad(d, k):  # droopy eyes, frown
+    for cx in (53, 73):
+        d.ellipse([(cx - 3.4) * k, 36 * k, (cx + 3.4) * k, 49 * k], fill=INK)
+    d.arc([46 * k, 84 * k, 82 * k, 112 * k], 205, 335, fill=INK, width=int(2.6 * k))
+
+
+def hero_face_diffuses():
+    for name, fn in (("scream", _scream), ("closed", _closed), ("deadpan", _deadpan), ("sad", _sad)):
+        _hero_face(name, fn)
 
 
 def face_scream_opaque():
@@ -96,6 +124,6 @@ if __name__ == "__main__":
     face_smile()
     face_scream()
     face_scream_opaque()
-    hero_scream_diffuse()
+    hero_face_diffuses()
     shirt_front()
     print("textures written to", OUT)

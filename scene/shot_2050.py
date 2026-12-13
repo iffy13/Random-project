@@ -217,6 +217,7 @@ def build(n_kernels=3500, w=540, h=960, samples=12):
     rnd = random.Random(2050)
     col = bpy.data.collections.new("popcorn")
     sc.collection.children.link(col)
+    kernels = []
     for i in range(n_kernels):
         f = int(46 + i * 50 / n_kernels)  # eruption spans frames 46..96
         o = bpy.data.objects.new(f"kernel{i:03d}", meshes[i % 3])
@@ -235,30 +236,35 @@ def build(n_kernels=3500, w=540, h=960, samples=12):
             p = Vector((max(-6, min(6, rnd.gauss(0.0, 2.6))), max(-6, min(4, rnd.gauss(-0.8, 2.2))), rnd.uniform(8, 12)))
             frames = ((f - 3, p), (f, p))
         o.location = frames[0][1]
-        bpy.context.view_layer.objects.active = o
-        o.select_set(True)
-        bpy.ops.rigidbody.object_add(type="ACTIVE")
+        kernels.append((o, f, frames))
+        o.location = frames[0][1]
+        o.keyframe_insert("location", frame=frames[0][0])
+        o.location = frames[1][1]
+        o.keyframe_insert("location", frame=frames[1][0])
+        o.hide_render = True
+        o.keyframe_insert("hide_render", frame=1)
+        o.hide_render = False
+        o.keyframe_insert("hide_render", frame=max(2, f - 3))
+        make_constant(o)
+    # make every kernel a rigid body in one go (much faster than one operator call each)
+    for o, _, _ in kernels:
+        rbw.collection.objects.link(o)
+    bpy.context.view_layer.update()
+    sc.frame_set(1)
+    for o, f, frames in kernels:
         rb = o.rigid_body
+        rb.type = "ACTIVE"
         rb.collision_shape = "SPHERE"
         rb.mass = 0.05
         rb.friction = 0.8
         rb.restitution = 0.3
         rb.linear_damping = 0.08
         rb.angular_damping = 0.2
-        o.select_set(False)
         # kinematic while "launching", free afterwards (inherits the launch velocity)
         rb.kinematic = True
-        o.location = frames[0][1]
-        o.keyframe_insert("location", frame=frames[0][0])
-        o.location = frames[1][1]
-        o.keyframe_insert("location", frame=frames[1][0])
         rb.keyframe_insert("kinematic", frame=1)
         rb.kinematic = False
         rb.keyframe_insert("kinematic", frame=f + 1)
-        o.hide_render = True
-        o.keyframe_insert("hide_render", frame=1)
-        o.hide_render = False
-        o.keyframe_insert("hide_render", frame=max(2, f - 3))
         make_constant(o)
 
     # ---- camera: wide shot with shake that builds and decays

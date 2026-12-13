@@ -317,26 +317,36 @@ def build_hero_glb(path=None, scale=100.0, arms_down=24):
     return wrapper
 
 
-def setup_face_mix(hero):
-    """Blend the model's smile texture with a scream copy. Keyframe hero_face_mix: 0 = smile, 1 = scream."""
+FACES = ("scream", "closed", "deadpan", "sad")
+FACE_SOCKETS = {}
+
+
+def setup_face_mix(hero, faces=FACES):
+    """Chain of mixes over the model's smile texture, one per extra face (see make_textures.py).
+
+    Use key_face()/set_face() to pick an expression; "smile" is the model's own texture.
+    """
+    FACE_SOCKETS.clear()
     mat_ = bpy.data.materials["Scene_-_Root"]
     nt = mat_.node_tree
     bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
-    tex_a = bsdf.inputs["Base Color"].links[0].from_node  # the diffuse map (other image nodes feed spec/roughness)
-    tex_b = nt.nodes.new("ShaderNodeTexImage")
-    tex_b.image = bpy.data.images.load(os.path.join(ASSETS, "hero", "diffuse_scream.png"))
-    tex_b.image.colorspace_settings.name = tex_a.image.colorspace_settings.name
-    tex_b.interpolation = tex_a.interpolation
-    tex_b.extension = tex_a.extension
-    for l in list(tex_a.inputs["Vector"].links):
-        nt.links.new(l.from_socket, tex_b.inputs["Vector"])
-    mix = nt.nodes.new("ShaderNodeMix")
-    mix.data_type = "RGBA"
-    mix.name = "FaceMix"
-    nt.links.new(tex_a.outputs["Color"], mix.inputs[6])  # RGBA "A"
-    nt.links.new(tex_b.outputs["Color"], mix.inputs[7])  # RGBA "B"
-    nt.links.new(mix.outputs[2], bsdf.inputs["Base Color"])  # RGBA result
-    mix.inputs[0].default_value = 0.0
+    prev_out = bsdf.inputs["Base Color"].links[0].from_node.outputs["Color"]  # the diffuse map
+    tex_a = bsdf.inputs["Base Color"].links[0].from_node
+    for name in faces:
+        tex_b = nt.nodes.new("ShaderNodeTexImage")
+        tex_b.image = bpy.data.images.load(os.path.join(ASSETS, "hero", f"diffuse_{name}.png"))
+        tex_b.image.colorspace_settings.name = tex_a.image.colorspace_settings.name
+        tex_b.interpolation = tex_a.interpolation
+        tex_b.extension = tex_a.extension
+        mix = nt.nodes.new("ShaderNodeMix")
+        mix.data_type = "RGBA"
+        mix.name = f"FaceMix_{name}"
+        nt.links.new(prev_out, mix.inputs[6])  # RGBA "A"
+        nt.links.new(tex_b.outputs["Color"], mix.inputs[7])  # RGBA "B"
+        mix.inputs[0].default_value = 0.0
+        prev_out = mix.outputs[2]
+        FACE_SOCKETS[name] = mix.inputs[0]
+    nt.links.new(prev_out, bsdf.inputs["Base Color"])
     # the spec/roughness maps bake in the smile (ghosting when the face changes): use flat plastic values instead
     for name in ("Specular Tint", "Roughness"):
         for l in list(bsdf.inputs[name].links):
@@ -345,14 +355,41 @@ def setup_face_mix(hero):
     bsdf.inputs["Metallic"].default_value = 0.0
     bsdf.inputs["Specular IOR Level"].default_value = 0.0
     bsdf.inputs["Specular Tint"].default_value = (1, 1, 1, 1)
-    return mix
+    return FACE_SOCKETS
 
 
-def set_face(hero, f):
-    """f=0 smile, f=1 scream (use .keyframe_insert on the returned socket for animation)."""
-    mix = bpy.data.materials["Scene_-_Root"].node_tree.nodes["FaceMix"]
-    mix.inputs[0].default_value = f
-    return mix.inputs[0]
+def set_face(hero, f, name="scream"):
+    """Static blend of one extra face (f=0 smile, f=1 `name`)."""
+    FACE_SOCKETS[name].default_value = f
+    return FACE_SOCKETS[name]
+
+
+def key_face(frame, name="smile"):
+    """Keyframe a hard switch to an expression ('smile' or one of FACES) at `frame`."""
+    nt = bpy.data.materials["Scene_-_Root"].node_tree
+    for n, sock in FACE_SOCKETS.items():
+        sock.default_value = 1.0 if n == name else 0.0
+        sock.keyframe_insert("default_value", frame=frame)
+    ad = nt.animation_data
+    if ad and ad.action:
+        for fc in fcurves(ad.action):
+            for kp in fc.keyframe_points:
+                kp.interpolation = "CONSTANT"
+
+
+def fcurves(action):
+    """All fcurves of an action (Blender 5 layered actions or legacy)."""
+    out = []
+    try:
+        for layer in action.layers:
+            for strip in layer.strips:
+                for slot in action.slots:
+                    cb = strip.channelbag(slot)
+                    if cb:
+                        out += list(cb.fcurves)
+    except AttributeError:
+        out = list(action.fcurves)
+    return out
 
 
 # ----------------------------------------------------------------- pigeon
@@ -443,7 +480,7 @@ def _pigeon_body_mat():
     return m
 
 
-def build_pigeon_fbx(height=1.75, with_kernel=True, path=None, beak_length=2.6, beak_width=1.7):
+def build_pigeon_fbx(height=1.75, with_kernel=True, path=None, beak_length=2.6, beak_width=1.7, robot=False):
     """Stylised pigeon from the supplied Golyb.fbx, recoloured in a bright toy-plastic palette.
 
     Parts stay separate objects (wings, eyes, beak, feet) so they can be animated.
@@ -491,6 +528,21 @@ def build_pigeon_fbx(height=1.75, with_kernel=True, path=None, beak_length=2.6, 
         "phongE1": mat("pg_eye", (1.0, 0.42, 0.03), 0.15, 0.0, 0.8),
         "phongE2": mat("pg_pupil", (0.0, 0.0, 0.0), 0.1, 0.0, 0.8),
     }
+    if robot:  # chrome toy-robot variant with glowing red eyes
+        def metal(n, c, r=0.28):
+            return mat(n, c, r, 0.95, 0.9)
+        pal.update({
+            "lambert2": metal("rb_body", (0.66, 0.70, 0.76)), "lambert5": metal("rb_lid", (0.5, 0.54, 0.6)),
+            "lambert6": metal("rb_legs", (0.35, 0.37, 0.4), 0.4), "lambert7": metal("rb_toes", (0.3, 0.32, 0.35), 0.4),
+            "lambert8": metal("rb_wing", (0.5, 0.55, 0.62)), "lambert9": metal("rb_dark", (0.12, 0.13, 0.16), 0.35),
+            "lambert11": metal("rb_beak", (0.9, 0.7, 0.2), 0.25), "lambert12": metal("rb_cere", (0.8, 0.62, 0.2), 0.3),
+            "lambert13": metal("rb_tip", (0.3, 0.3, 0.3), 0.4),
+        })
+        glow = mat("rb_eye", (1.0, 0.05, 0.05), 0.2)
+        glow.node_tree.nodes["Principled BSDF"].inputs["Emission Color"].default_value = (1.0, 0.05, 0.03, 1)
+        glow.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = 8.0
+        pal["phongE1"] = glow
+        sheen = plain = pal["lambert2"]
     for o in new:
         if o.type != "MESH":
             continue
@@ -500,6 +552,36 @@ def build_pigeon_fbx(height=1.75, with_kernel=True, path=None, beak_length=2.6, 
                 o.data.materials[i] = pal[slot.material.name] if keep_sheen else plain
         for p in o.data.polygons:
             p.use_smooth = True
+    bpy.context.view_layer.update()
+    # wing hinges (axis along the body, Y) so the wings can flap; positions are model-local
+    from mathutils import Matrix
+    for nm, sx in (("polySurface73", 1), ("polySurface74", -1)):
+        wing = bpy.data.objects.get(nm)
+        if wing is None:
+            continue
+        h = empty("wing_hinge_" + ("R" if sx > 0 else "L"), (sx * 0.0125, 0.0, 0.049))
+        h.parent = model
+        bpy.context.view_layer.update()
+        mw = wing.matrix_world.copy()
+        wing.parent = h
+        wing.matrix_parent_inverse = Matrix.Identity(4)
+        wing.matrix_world = mw
+    ty, tz = (-0.033 - 0.006 * beak_length) * model.scale[0], 0.0745 * model.scale[0]
+    tip = empty("beak_tip", (0, ty, tz))
+    tip.parent = wrapper
+    if robot:  # antenna
+        bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.0007, depth=0.014)
+        ant = bpy.context.object
+        ant.name = "antenna"
+        _finish(ant, pal["lambert9"])
+        ant.parent = model
+        ant.location = (0, -0.012, 0.0925)
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=0.0022)
+        ball = bpy.context.object
+        ball.name = "antenna_ball"
+        _finish(ball, pal["phongE1"])
+        ball.parent = model
+        ball.location = (0, -0.012, 0.1)
     if with_kernel:
         corn = mat("kernel", (0.99, 0.95, 0.82), 0.7)
         corn2 = mat("kernel_y", (0.97, 0.82, 0.32), 0.7)

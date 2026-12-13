@@ -1,0 +1,315 @@
+"""Shared animation helpers for the One Last Kernel segments."""
+import math
+import os
+import random
+
+import bpy
+import bmesh
+from mathutils import Matrix, Vector
+
+import build_scene as bs
+
+FPS = 30
+
+
+# ------------------------------------------------------------- scene setup
+def era_scene(era, w=540, h=960, samples=12, frames=150):
+    """Fresh scene with render settings and a colour grade per era ('2000', '2026', '2050')."""
+    bs.reset()
+    sc = bs.setup_render(w, h, samples=samples)
+    sc.frame_start, sc.frame_end = 1, frames
+    sc.render.fps = FPS
+    sc.cycles.max_bounces = 3
+    sc.cycles.use_adaptive_sampling = True
+    bs.setup_world_and_lights()
+    key = bpy.data.lights["key"]
+    fill = bpy.data.lights["fill"]
+    bg = sc.world.node_tree.nodes["Background"].inputs["Color"]
+    if era == "2000":
+        key.color, fill.color = (1.0, 0.86, 0.62), (0.95, 0.85, 0.7)
+        bg.default_value = (0.7, 0.62, 0.45, 1)
+    elif era == "2026":
+        key.color, fill.color = (1.0, 0.97, 0.92), (0.85, 0.92, 1.0)
+        bg.default_value = (0.62, 0.72, 0.85, 1)
+    else:
+        key.color, fill.color = (0.75, 0.9, 1.0), (1.0, 0.7, 1.0)
+        bg.default_value = (0.25, 0.4, 0.6, 1)
+    return sc
+
+
+def key_cam(cam, frame, loc, target, lens=None):
+    cam.location = loc
+    d = Vector(target) - Vector(loc)
+    cam.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
+    cam.keyframe_insert("location", frame=frame)
+    cam.keyframe_insert("rotation_euler", frame=frame)
+    if lens:
+        cam.data.lens = lens
+        cam.data.keyframe_insert("lens", frame=frame)
+
+
+def shake_cam(cam, f0, f1, amp, seed=1, rot=0.012):
+    """Add smoothed random handheld shake to already-keyed camera over [f0, f1]."""
+    r = random.Random(seed)
+    prev = [0.0] * 4
+    for f in range(f0, f1 + 1):
+        prev = [0.6 * p + 0.4 * r.uniform(-1, 1) for p in prev]
+        a = amp(f) if callable(amp) else amp
+        cam.location = Vector(cam.location)  # evaluate current animated value
+        bpy.context.scene.frame_set(f)
+        loc = Vector(cam.location)
+        rot_e = list(cam.rotation_euler)
+        cam.location = loc + Vector((prev[0] * 0.5 * a, 0, prev[1] * 0.5 * a))
+        cam.rotation_euler = (rot_e[0] + prev[2] * rot * a, rot_e[1], rot_e[2] + prev[3] * rot * a)
+        cam.keyframe_insert("location", frame=f)
+        cam.keyframe_insert("rotation_euler", frame=f)
+
+
+def const(obj_or_data):
+    ad = obj_or_data.animation_data
+    if ad and ad.action:
+        for fc in bs.fcurves(ad.action):
+            for kp in fc.keyframe_points:
+                kp.interpolation = "CONSTANT"
+
+
+def kloc(o, f, loc):
+    o.location = loc
+    o.keyframe_insert("location", frame=f)
+
+
+def krot(o, f, rot):
+    o.rotation_euler = rot
+    o.keyframe_insert("rotation_euler", frame=f)
+
+
+def kscale(o, f, s):
+    o.scale = s if hasattr(s, "__len__") else (s, s, s)
+    o.keyframe_insert("scale", frame=f)
+
+
+def kvis(o, f, visible):
+    o.hide_render = not visible
+    o.keyframe_insert("hide_render", frame=f)
+    o.hide_viewport = not visible
+    o.keyframe_insert("hide_viewport", frame=f)
+
+
+def kvis_tree(root, f, visible):
+    """Keyframe render visibility for an object and all its descendants."""
+    for o in [root] + list(root.children_recursive):
+        if o.type in {"MESH", "CURVE", "EMPTY"}:
+            kvis(o, f, visible)
+            const(o)
+
+
+# ------------------------------------------------------------------- hero
+class Hero:
+    """Wrapper around the imported rig with side-aware pose keyframing."""
+
+    def __init__(self, loc=(0, 0, 0), rot_z=0.0, arms_down=24):
+        self.root = bs.build_hero_glb(arms_down=arms_down)
+        self.arm = bpy.data.objects[self.root["armature"]]
+        self.root.location = loc
+        self.root.rotation_euler = (0, 0, rot_z)
+        self.arms_down = arms_down
+        self.bones = {}
+        import re
+        cx = (self.arm.matrix_world @ next(b for b in self.arm.pose.bones if "Hips" in b.name).head).x
+        for b in self.arm.pose.bones:
+            n = b.name
+            side = "R" if (self.arm.matrix_world @ b.head).x > cx else "L"  # R = screen-right facing camera
+            for key, pat in (("Hips", r":Hips_"), ("Spine", r":Spine_"), ("Spine1", r":Spine1_"), ("Spine2", r":Spine2_"),
+                             ("Neck", r":Neck_"), ("Head", r":Head_")):
+                if re.search(pat, n):
+                    self.bones[key] = n
+            for part in ("ForeArm", "Arm", "Hand", "UpLeg", "Leg", "Foot"):
+                if re.search(rf":(Left|Right){part}_", n):
+                    self.bones[side + part] = n
+        self.sd = {"R": 1, "L": -1}
+
+    def pose(self, frame, **chains):
+        """pose(f, RArm=[(axis,deg),...], RForeArm=[...], LArm=..., Head=..., Spine=...) keyframes those bones.
+
+        Any bone not mentioned keeps its previous key. Empty list = rest.
+        """
+        for key, rots in chains.items():
+            name = self.bones[key]
+            pb = bs.rot_bone_multi(self.arm, name, rots)
+            pb.keyframe_insert("rotation_quaternion", frame=frame)
+
+    def arm_down(self, side):
+        return [((0, 1, 0), self.sd[side] * self.arms_down)]
+
+    def arm_fwd(self, side, deg):  # raise the arm forward (toward camera) by deg
+        return self.arm_down(side) + [((1, 0, 0), -deg)]
+
+    def arm_up(self, side, deg=165, out=0):
+        return [((0, 1, 0), self.sd[side] * (self.arms_down + out)), ((1, 0, 0), -deg)]
+
+    def hand_attach(self, obj, side, head_tail=0.75):
+        """Make obj follow the hand bone (Copy Location). Returns the constraint (animate .influence)."""
+        c = obj.constraints.new("COPY_LOCATION")
+        c.target = self.arm
+        c.subtarget = self.bones[side + "Hand"]
+        c.head_tail = head_tail
+        return c
+
+    def face(self, frame, name):
+        bs.key_face(frame, name)
+
+
+# ----------------------------------------------------------------- pigeon
+class Pigeon:
+    def __init__(self, robot=False, height=1.75, kernel=False, scale=1.0):
+        self.root = bs.build_pigeon_fbx(height=height * scale, with_kernel=kernel, robot=robot)
+        self.model = bpy.data.objects["PigeonModel"]
+        self.hinge = {s: bpy.data.objects[f"wing_hinge_{s}"] for s in ("L", "R")}
+        self.tip = bpy.data.objects["beak_tip"]
+
+    def flap(self, f0, f1, period=5, lift=65, mech=False):
+        """Wing flap between frames. mech=True gives stepped robotic flapping."""
+        f = f0
+        up = True
+        while f <= f1:
+            ang = -lift if up else 12
+            self.hinge["R"].rotation_euler = (0, math.radians(ang), 0)
+            self.hinge["L"].rotation_euler = (0, math.radians(-ang), 0)
+            for h in self.hinge.values():
+                h.keyframe_insert("rotation_euler", frame=f)
+            up = not up
+            f += max(1, period // 2)
+        if mech:
+            for h in self.hinge.values():
+                const(h)
+
+    def fold(self, f):
+        for h in self.hinge.values():
+            h.rotation_euler = (0, 0, 0)
+            h.keyframe_insert("rotation_euler", frame=f)
+
+
+# ------------------------------------------------------------------ props
+def popcorn_mesh(name, seed, mat_, sub=1):
+    rnd = random.Random(seed)
+    bm = bmesh.new()
+    blobs = [((0, 0, 0), 0.5), ((0.36, 0.08, 0.14), 0.37), ((-0.32, 0.18, 0.1), 0.36), ((0.04, -0.3, 0.24), 0.33), ((0.0, 0.26, -0.26), 0.31)]
+    for off, r in blobs:
+        bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=r, matrix=Matrix.Translation(off))
+    for v in bm.verts:
+        v.co += Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(-1, 1))) * 0.035
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    for p in me.polygons:
+        p.use_smooth = True
+    me.materials.append(mat_)
+    return me
+
+
+def popcorn_mats():
+    return (bs.mat("popcorn_a", (1.0, 0.93, 0.70), 0.75), bs.mat("popcorn_b", (0.98, 0.78, 0.30), 0.75))
+
+
+def kernel(name, scale=0.4, sub=2, mat_idx=0, loc=(0, 0, 0)):
+    mats = popcorn_mats()
+    o = bpy.data.objects.new(name, popcorn_mesh(name, 5, mats[mat_idx], sub))
+    bpy.context.scene.collection.objects.link(o)
+    o.scale = (scale,) * 3
+    o.location = loc
+    return o
+
+
+def emissive(name, color, strength):
+    m = bs.mat(name, color, 0.3)
+    b = m.node_tree.nodes["Principled BSDF"]
+    b.inputs["Emission Color"].default_value = (*color, 1)
+    b.inputs["Emission Strength"].default_value = strength
+    return m, b.inputs["Emission Strength"]
+
+
+def make_phone():
+    body = bs.mat("phone", (0.05, 0.05, 0.07), 0.25, 0.3)
+    p = bs.box("phone", (0.85, 0.09, 1.55), (0, 0, 0), body, 0.07)
+    scr, _ = emissive("phone_screen", (0.15, 0.4, 0.9), 0.35)
+    s = bs.box("phone_screen", (0.72, 0.02, 1.38), (0, -0.05, 0), scr, 0.04)
+    s.parent = p
+    s.location = (0, -0.05, 0)
+    return p
+
+
+def make_bowl(n_kernels=55, seed=3, loc=(0, 0, 0), radius=1.15):
+    """Bowl on a surface at loc (bottom centre). Returns (bowl, [kernels]) with kernels heaped above the rim."""
+    rnd = random.Random(seed)
+    u = radius / 1.15  # everything scales with the bowl radius
+    bm_ = bs.mat("bowl", (0.9, 0.12, 0.15), 0.25)
+    bpy.ops.mesh.primitive_cone_add(vertices=48, radius1=radius * 0.6, radius2=radius, depth=0.95 * u)
+    b = bpy.context.object
+    b.name = "bowl"
+    bs._finish(b, bm_)
+    b.location = (loc[0], loc[1], loc[2] + 0.475 * u)
+    # dark interior disc so the bowl reads hollow
+    inner = bs.mat("bowl_in", (0.55, 0.05, 0.08), 0.3)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=radius * 0.93, depth=0.05)
+    d = bpy.context.object
+    d.name = "bowl_inner"
+    bs._finish(d, inner)
+    d.location = (loc[0], loc[1], loc[2] + 0.93 * u)
+    ks = []
+    mats = popcorn_mats()
+    for i in range(n_kernels):
+        r = radius * 0.85 * math.sqrt(rnd.random())
+        a = rnd.uniform(0, 6.28)
+        top = (1.0 + 0.45 * (1 - (r / (radius * 0.85)) ** 2)) * u
+        k = bpy.data.objects.new(f"bk{i}", popcorn_mesh(f"bk{i}", i, mats[i % 2], 1))
+        bpy.context.scene.collection.objects.link(k)
+        s = rnd.uniform(0.32, 0.42) * u
+        k.scale = (s, s, s)
+        k.rotation_euler = (rnd.uniform(0, 6.28), rnd.uniform(0, 6.28), rnd.uniform(0, 6.28))
+        k.location = (loc[0] + math.cos(a) * r, loc[1] + math.sin(a) * r, loc[2] + top - rnd.uniform(0, 0.3) * u)
+        ks.append(k)
+    return b, ks
+
+
+def make_headphones(parent):
+    """Headphones sized to the pigeon head (model-local units: head centre ~(0,-0.021,0.075), radius ~0.0097)."""
+    m = bs.mat("hp_band", (0.08, 0.08, 0.1), 0.3, 0.2)
+    cup = bs.mat("hp_cup", (0.95, 0.15, 0.6), 0.3)
+    cy, cz = -0.0205, 0.0745
+    parts = []
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.0114, minor_radius=0.0011, major_segments=48, minor_segments=10)
+    band = bpy.context.object
+    band.name = "hp_band"
+    bs._finish(band, m)
+    band.parent = parent
+    band.location = (0, cy, cz)
+    band.rotation_euler = (math.radians(90), 0, 0)   # arch over the head, ear to ear
+    parts.append(band)
+    for sx in (-1, 1):
+        bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=0.0052, depth=0.0034)
+        c = bpy.context.object
+        c.name = f"hp_cup{sx}"
+        bs._finish(c, cup)
+        c.parent = parent
+        c.location = (sx * 0.0116, cy, cz)
+        c.rotation_euler = (0, math.radians(90), 0)
+        parts.append(c)
+    return parts
+
+
+make_headphones_on = make_headphones
+
+
+def rig_microwave():
+    """Hinge the microwave door; returns (hinge, glass_emission_socket)."""
+    door = bpy.data.objects["mw_door"]
+    h = bs.empty("mw_hinge", (-3.7, 2.67, 4.15))
+    bpy.context.view_layer.update()
+    mw = door.matrix_world.copy()
+    door.parent = h
+    door.matrix_parent_inverse = Matrix.Identity(4)
+    door.matrix_world = mw
+    glass = bpy.data.materials["mw_glass"].node_tree.nodes["Principled BSDF"]
+    glass.inputs["Emission Color"].default_value = (1.0, 0.82, 0.45, 1)
+    glass.inputs["Emission Strength"].default_value = 0.0
+    return h, glass.inputs["Emission Strength"]

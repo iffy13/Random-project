@@ -1,2 +1,5 @@
 __pycache__/
 *.pyc
+# unwatermarked deliverable stays private until payment
+renders/*clean*
+*.blend1
