@@ -258,6 +258,19 @@ def rot_bone(arm, name_part, axis, deg):
     return pb
 
 
+def rot_bone_multi(arm, name_part, rots):
+    """Set a pose bone to a chain of WORLD-axis rotations [(axis, deg), ...] applied in order (empty = rest)."""
+    from mathutils import Matrix
+    pb = next(b for b in arm.pose.bones if name_part in b.name)
+    pb.rotation_mode = "QUATERNION"
+    m = arm.matrix_world.to_quaternion().to_matrix() @ pb.bone.matrix_local.to_3x3().normalized()
+    r = Matrix.Identity(3)
+    for axis, deg in rots:
+        r = Matrix.Rotation(math.radians(deg), 3, Vector(axis)) @ r
+    pb.rotation_quaternion = (m.inverted() @ r @ m).to_quaternion()
+    return pb
+
+
 def build_hero_glb(path=None, scale=100.0, arms_down=24):
     """Import the supplied rigged Roblox Bacon avatar (Sketchfab, CC-BY-4.0, see CREDITS.md).
 
