@@ -579,28 +579,75 @@ def make_bowl(n_kernels=55, seed=3, loc=(0, 0, 0), radius=1.15):
 
 
 def make_headphones(parent):
-    """Headphones sized to the pigeon head (model-local units: head centre ~(0,-0.021,0.075), radius ~0.0097)."""
+    """Over-ear headphones sized to the pigeon head (model-local units: head centre ~(0,-0.021,0.075)).
+    A padded headband ARC (top half only) ending in sliders, and two ear-cups: dark shell + pink cushion."""
+    import bmesh
     m = bs.mat("hp_band", (0.08, 0.08, 0.1), 0.3, 0.2)
-    cup = bs.mat("hp_cup", (0.95, 0.15, 0.6), 0.3)
+    pad = bs.mat("hp_pad", (0.95, 0.15, 0.6), 0.45)
+    shell = bs.mat("hp_shell", (0.12, 0.12, 0.14), 0.25, 0.3)
     cy, cz = -0.0205, 0.0745
+    R_ = 0.0114
     parts = []
-    bpy.ops.mesh.primitive_torus_add(major_radius=0.0114, minor_radius=0.0011, major_segments=48, minor_segments=10)
+    bpy.ops.mesh.primitive_torus_add(major_radius=R_, minor_radius=0.0015, major_segments=64, minor_segments=12)
     band = bpy.context.object
     band.name = "hp_band"
+    bm = bmesh.new()
+    bm.from_mesh(band.data)
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.y < -0.0006], context="VERTS")   # keep the top arc
+    bm.to_mesh(band.data)
+    bm.free()
     bs._finish(band, m)
     band.parent = parent
     band.location = (0, cy, cz)
     band.rotation_euler = (math.radians(90), 0, 0)   # arch over the head, ear to ear
     parts.append(band)
+    # pink padding strip along the top of the band
+    bpy.ops.mesh.primitive_torus_add(major_radius=R_ - 0.0012, minor_radius=0.0011, major_segments=48, minor_segments=8)
+    cush = bpy.context.object
+    cush.name = "hp_bandpad"
+    bm = bmesh.new()
+    bm.from_mesh(cush.data)
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.y < 0.0045], context="VERTS")
+    bm.to_mesh(cush.data)
+    bm.free()
+    bs._finish(cush, pad)
+    cush.parent = parent
+    cush.location = (0, cy, cz)
+    cush.rotation_euler = (math.radians(90), 0, 0)
+    parts.append(cush)
     for sx in (-1, 1):
-        bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=0.0052, depth=0.0034)
+        # slider from the band end down to the cup
+        bpy.ops.mesh.primitive_cube_add(size=1)
+        sl = bpy.context.object
+        sl.name = f"hp_slider{sx}"
+        sl.scale = (0.0012, 0.0016, 0.0042)
+        bs._finish(sl, m)
+        sl.parent = parent
+        sl.location = (sx * R_, cy, cz - 0.0012)
+        parts.append(sl)
+        # ear-cup: dark rounded shell with a pink cushion facing inward
+        bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=0.0054, depth=0.0030)
         c = bpy.context.object
         c.name = f"hp_cup{sx}"
-        bs._finish(c, cup)
+        bs._finish(c, shell)
+        bev = c.modifiers.new("bev", "BEVEL")
+        bev.width = 0.0009
+        bev.segments = 3
         c.parent = parent
-        c.location = (sx * 0.0116, cy, cz)
+        c.location = (sx * (R_ + 0.0004), cy, cz - 0.0048)
         c.rotation_euler = (0, math.radians(90), 0)
         parts.append(c)
+        bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=0.0046, depth=0.0020)
+        cu = bpy.context.object
+        cu.name = f"hp_cushion{sx}"
+        bs._finish(cu, pad)
+        bev = cu.modifiers.new("bev", "BEVEL")
+        bev.width = 0.0008
+        bev.segments = 3
+        cu.parent = parent
+        cu.location = (sx * (R_ - 0.0019), cy, cz - 0.0048)
+        cu.rotation_euler = (0, math.radians(90), 0)
+        parts.append(cu)
     return parts
 
 
