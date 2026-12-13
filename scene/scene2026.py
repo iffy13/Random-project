@@ -23,17 +23,17 @@ import scene2000 as s2k
 FPS = s2k.FPS
 F, R, smooth, lerp, ev, EVENTS = s2k.F, s2k.R, s2k.smooth, s2k.lerp, s2k.ev, s2k.EVENTS
 LAT, FWD, UP = s2k.LAT, s2k.FWD, s2k.UP
-T_END = 7.5                           # part 1: 0-5 s, part 2: 5-7.5 s
-T_P1 = 5.0
+T_END = 8.3                           # part 1: 0-5.8 s, part 2: 5.8-8.3 s
+T_P1 = 5.8
 NF = int(round(T_END * FPS))
 
 # ------------------------------------------------------------ timeline (s)
 T_CUT = 1.10                          # phone POV -> wide shot
-T_DUSK0, T_DUSK1 = 1.9, 3.4           # time passes: light goes orange, popcorn goes cold
-T_PG_IN, T_PG_LAND = 3.15, 3.95       # pigeon flies in, lands on the table
-T_HOP2_0 = 4.20                       # second hop, over to the headphones
-T_BITE, T_LIFT_HP = 4.44, 4.66       # bites the band, lifts them
-T_TOSS, T_ON = 4.70, 5.04             # tosses them up; they land on its head
+T_DUSK0, T_DUSK1 = 1.9, 4.1           # time passes: light goes orange, popcorn goes cold
+T_PG_IN, T_PG_LAND = 3.95, 4.75       # pigeon flies in, lands on the table
+T_HOP2_0 = 5.00                       # second hop, over to the headphones
+T_BITE, T_LIFT_HP = 5.24, 5.46       # bites the band, lifts them
+T_TOSS, T_ON = 5.50, 5.84             # tosses them up; they land on its head
 TABLE_TOP = 2.525
 HERO = Vector((0.0, -0.4, 0.0))
 BOWL = Vector((0.2, -3.6, TABLE_TOP))
@@ -84,6 +84,47 @@ def build(w=270, h_=480, samples=6):
     an.make_headphones_on(htab)
     for part in htab.children:
         part.location = (part.location.x, part.location.y + 0.0205, part.location.z - 0.0745)
+    # wall clock beside the window: its hands race forward two hours while he films
+    ck = bs.empty("clock", (1.95, 4.80, 5.95))
+    ck.rotation_euler = (R(90), 0, 0)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=0.62, depth=0.10)
+    face = bpy.context.object
+    face.name = "clock_face"
+    bs._finish(face, bs.mat("clock_face", (0.97, 0.96, 0.92), 0.5))
+    face.parent = ck
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.64, minor_radius=0.06, major_segments=48, minor_segments=10)
+    rim = bpy.context.object
+    rim.name = "clock_rim"
+    bs._finish(rim, bs.mat("clock_rim", (0.15, 0.15, 0.17), 0.3, 0.4))
+    rim.parent = ck
+    dark = bs.mat("clock_hand", (0.08, 0.08, 0.09), 0.4)
+    for k in range(12):                                            # hour ticks
+        a = 2 * math.pi * k / 12
+        tk = bs.box(f"clock_tick{k}", (0.05, 0.13 if k % 3 == 0 else 0.08, 0.03), (0, 0, 0), dark, 0.0)
+        tk.parent = ck
+        tk.location = (0.50 * math.sin(a), 0.50 * math.cos(a), 0.06)
+        tk.rotation_euler = (0, 0, -a)
+    hands = {}
+    for nm, ln, wd in (("hour", 0.30, 0.07), ("minute", 0.46, 0.045)):
+        pv = bs.empty("clock_" + nm + "_pivot", (0, 0, 0))
+        pv.parent = ck
+        pv.location = (0, 0, 0.08)
+        hd = bs.box("clock_" + nm, (wd, ln, 0.025), (0, 0, 0), dark, 0.0)
+        hd.parent = pv
+        hd.location = (0, ln * 0.42, 0)
+        hands[nm] = pv
+    for t, mins in ((0.0, 0), (T_DUSK0, 6), (T_DUSK1, 126), (T_END, 135)):   # 2 hours fly past during the skip
+        hands["minute"].rotation_euler = (0, 0, -2 * math.pi * mins / 60)
+        hands["hour"].rotation_euler = (0, 0, -2 * math.pi * (16 * 60 + mins) / 720)   # from 4 pm to ~6 pm
+        for hv in hands.values():
+            hv.keyframe_insert("rotation_euler", frame=F(t))
+    for hv in hands.values():
+        for fc in bs.fcurves(hv.animation_data.action):
+            for kp in fc.keyframe_points:
+                kp.interpolation = "LINEAR"
+    ev("tick", T_DUSK0 + 0.3)
+    ev("tick", T_DUSK0 + 1.0)
+    ev("tick", T_DUSK0 + 1.7)
     # a front wall behind the wide camera, so the phone's-eye shot sees a room and not the sky colour
     bs.box("wall_front", (30, 0.3, 12), (0, -13.0, 6), bpy.data.materials["wall"], 0)
 
@@ -101,12 +142,16 @@ def build(w=270, h_=480, samples=6):
     beats = [  # t, phone dx, dz, roll, spine pitch, spine roll, squash
         (0.00, 0.00, 0.00, 0, 3, 0, 1.00), (0.35, 0.10, 0.10, -6, 4, -2, 0.97), (0.62, -0.08, -0.06, 5, 2, 2, 1.03),
         (0.95, 0.12, 0.12, -8, 5, -2, 0.97), (1.30, 0.00, 0.02, 2, 3, 1, 1.02), (1.62, -0.10, 0.14, 7, 5, -3, 0.96),
-        (1.90, 0.02, 0.04, 0, 4, 0, 1.01), (2.40, 0.00, 0.00, 1, 4, 1, 1.00), (2.90, 0.00, -0.08, 0, 5, 0, 0.99),
-        (3.40, 0.00, -0.16, 0, 6, 0, 0.985), (4.20, 0.00, -0.20, 0, 6, 0, 0.985), (5.00, 0.00, -0.22, 0, 6, 0, 0.985),
+        (1.90, 0.02, 0.04, 0, 4, 0, 1.01), (2.40, 0.00, 0.00, 1, 4, 1, 1.00),
+        # time passes: the bounce goes out of him, he slumps, the phone sags...
+        (2.90, 0.00, -0.10, 0, 7, 0, 0.99), (3.30, 0.00, -0.28, -3, 10, -2, 0.975), (3.55, 0.00, -0.42, -5, 13, -3, 0.965),
+        # ...nods off (3.6-3.8), jerks awake (3.85) and props the phone back up
+        (3.72, 0.00, -0.55, -6, 17, -3, 0.955), (3.86, 0.00, 0.05, 2, 0, 0, 1.05), (4.05, 0.00, -0.12, 0, 6, 0, 0.99),
+        (5.00, 0.00, -0.20, 0, 7, 0, 0.985), (5.80, 0.00, -0.22, 0, 6, 0, 0.985),
         # part 2: keeps filming... then lowers the phone, looks down at the bowl, and jolts back in shock
-        (5.60, 0.03, -0.20, -2, 6, 1, 0.99), (6.20, 0.00, -0.22, 0, 6, 0, 0.985), (6.35, 0.00, -0.30, 0, 7, 0, 0.98),
-        (6.60, 0.00, -0.95, 0, 12, 0, 0.97), (6.72, 0.00, -0.80, 0, -6, 0, 1.07), (6.85, 0.00, -0.78, 0, -9, 0, 1.05),
-        (7.10, 0.00, -0.82, 0, -7, 0, 1.03), (7.50, 0.00, -0.85, 0, -6, 0, 1.02)]
+        (6.40, 0.03, -0.20, -2, 6, 1, 0.99), (7.00, 0.00, -0.22, 0, 6, 0, 0.985), (7.15, 0.00, -0.30, 0, 7, 0, 0.98),
+        (7.40, 0.00, -0.95, 0, 12, 0, 0.97), (7.52, 0.00, -0.80, 0, -6, 0, 1.07), (7.65, 0.00, -0.78, 0, -9, 0, 1.05),
+        (7.90, 0.00, -0.82, 0, -7, 0, 1.03), (8.30, 0.00, -0.85, 0, -6, 0, 1.02)]
     P0 = HERO + Vector(PHONE_C)
 
     def bt(t):                                           # one continuous curve through the beats (no stops)
@@ -127,7 +172,7 @@ def build(w=270, h_=480, samples=6):
         _, dx, dz, rl, pit, rol, sq = bt(t)
         h.fk(f, ["Spine"], [[(LAT, pit), (FWD, rol)]])
         h.scale_key(f, "Spine", (2 - sq, sq, 2 - sq))
-        look = 14 * smooth((t - 6.30) / 0.30) * (1 - smooth((t - 6.66) / 0.10))   # looks down at the bowl
+        look = 14 * smooth((t - 7.10) / 0.30) * (1 - smooth((t - 7.46) / 0.10))   # looks down at the bowl
         h.fk(f, ["Head"], [[(LAT, 8 + pit * 0.4 + look)]])
         pc = P0 + Vector((dx, 0, dz))
         rot = Euler((R(PHONE_TILT), R(rl), R(180)))
@@ -145,19 +190,29 @@ def build(w=270, h_=480, samples=6):
     s2k.blink(h, 1.75, "smile")
     h.face(F(2.75), "deadpan")                          # the smile fades as he keeps filming
     s2k.blink(h, 3.3, "deadpan")
-    s2k.blink(h, 4.6, "deadpan")
-    s2k.blink(h, 5.8, "deadpan")
-    h.face(F(6.70), "scream")                           # sees the empty bowl
-    h.face(F(7.05), "sad")
-    ev("ding", 6.70)
-    ev("sad", 7.05)
+    h.face(F(3.60), "closed")                          # nods off...
+    h.face(F(3.86), "deadpan")                         # ...jerks awake
+    ev("tick", 3.86)
+    s2k.blink(h, 4.9, "deadpan")
+    s2k.blink(h, 6.6, "deadpan")
+    h.face(F(7.50), "scream")                           # sees the empty bowl
+    h.face(F(7.85), "sad")
+    ev("ding", 7.50)
+    ev("sad", 7.85)
 
     # ---------------- time passes: light dims and goes orange, popcorn goes cold
     key = bpy.data.lights["key"]
-    for t, e, col in ((T_DUSK0, key.energy, (1.0, 0.97, 0.92)), (T_DUSK1, key.energy * 0.45, (1.0, 0.62, 0.35))):
+    for t, e, col in ((T_DUSK0, key.energy, (1.0, 0.97, 0.92)), (T_DUSK1, key.energy * 0.35, (1.0, 0.55, 0.28))):
         key.energy, key.color = e, col
         key.keyframe_insert("energy", frame=F(t))
         key.keyframe_insert("color", frame=F(t))
+    fill = bpy.data.lights["fill"]
+    bgc = sc.world.node_tree.nodes["Background"].inputs["Color"]
+    for t, fe, bc in ((T_DUSK0, fill.energy, (0.62, 0.72, 0.85, 1)), (T_DUSK1, fill.energy * 0.45, (0.55, 0.36, 0.25, 1))):
+        fill.energy = fe
+        fill.keyframe_insert("energy", frame=F(t))
+        bgc.default_value = bc
+        bgc.keyframe_insert("default_value", frame=F(t))
     cold = bpy.data.materials["popcorn_a"].node_tree.nodes["Principled BSDF"].inputs["Base Color"]
     for t, col in ((T_DUSK0, (1.0, 0.93, 0.7, 1)), (T_DUSK1, (0.78, 0.86, 0.95, 1))):
         cold.default_value = col
@@ -307,7 +362,7 @@ def build(w=270, h_=480, samples=6):
         an.kloc(pg.root, F(t), (p.x, p.y, TABLE_TOP + 0.45 * 4 * u * (1 - u)))
         an.krot(pg.root, F(t), (R(-8 + 10 * u), 0, yaw_h + (yaw_e - yaw_h) * smooth(u)))
     ev("step", T_P1 + 0.39)
-    pecks = [5.40 + 0.115 * k for k in range(8)]
+    pecks = [6.20 + 0.115 * k for k in range(8)]
     order = sorted(range(len(kernels)), key=lambda i: -kernels[i].location.z)   # top of the heap goes first
     for k, t in enumerate(pecks):
         an.krot(pg.root, F(t), (R(24), 0, yaw_e))
@@ -316,15 +371,15 @@ def build(w=270, h_=480, samples=6):
             an.kvis(kernels[i], F(t) - 1, True)
             an.kvis(kernels[i], F(t), False)
         ev("tick", t)
-    an.krot(pg.root, F(6.40), (0, 0, yaw_e))
-    an.krot(pg.root, F(6.78), (R(-6), 0, R(-25)))               # turns its head to look at him
-    an.krot(pg.root, F(6.95), (R(-6), 0, R(-25)))
-    an.kloc(pg.root, F(6.95), tuple(EAT))
+    an.krot(pg.root, F(7.20), (0, 0, yaw_e))
+    an.krot(pg.root, F(7.58), (R(-6), 0, R(-25)))               # turns its head to look at him
+    an.krot(pg.root, F(7.75), (R(-6), 0, R(-25)))
+    an.kloc(pg.root, F(7.75), tuple(EAT))
     # flies off up and to the right with his headphones, wings beating
     P0f, P1f, P2f = EAT, EAT + Vector((1.2, -0.6, 2.6)), Vector((9.5, -2.0, 9.0))   # straight up first, clear of the bowl
-    for f in range(F(7.00), F(T_END) + 1):
+    for f in range(F(7.80), F(T_END) + 1):
         t = (f - 1) / FPS
-        u = (t - 7.0) / (T_END - 7.0)
+        u = (t - 7.8) / (T_END - 7.8)
         p = (1 - u) ** 2 * P0f + 2 * (1 - u) * u * P1f + u ** 2 * P2f
         pg.root.location = p
         w = smooth((u - 0.12) / 0.35)                            # rises first, then turns into the take-off
@@ -332,9 +387,9 @@ def build(w=270, h_=480, samples=6):
         pg.root.keyframe_insert("location", frame=f)
         pg.root.keyframe_insert("rotation_euler", frame=f)
         pigeon_wings(pg, f, t, True, fl=7.0, span=smooth(u / 0.3))   # wings open as it rises clear of the bowl
-    pigeon_wings(pg, F(7.00) - 1, 6.99, False)
-    ev("flap", 7.0, t1=T_END, rate=7.0)
-    ev("swoop", 7.02)
+    pigeon_wings(pg, F(7.80) - 1, 7.79, False)
+    ev("flap", 7.8, t1=T_END, rate=7.0)
+    ev("swoop", 7.82)
 
     # ---------------- camera: phone's-eye view of the bowl, hard cut to the wide shot, slow push in
     cam = bs.add_camera((0, 0, 0), (0, 0, 1), lens=34)
@@ -344,8 +399,8 @@ def build(w=270, h_=480, samples=6):
     an.key_cam(cam, F(T_PG_IN), (0.7, -9.1, 7.2), (0.5, -2.1, 3.8), lens=37)
     an.key_cam(cam, F(T_PG_LAND + 0.15), (-0.05, -10.2, 6.5), (-0.05, -3.1, 3.2), lens=31)   # eases down-left: keeps the pigeon and headphones in frame
     an.key_cam(cam, F(T_P1), (0.0, -9.9, 6.4), (0.0, -3.2, 3.2), lens=31)
-    an.key_cam(cam, F(6.30), (0.3, -9.6, 6.5), (0.4, -3.0, 3.4), lens=32)
-    an.key_cam(cam, F(6.72), (0.9, -7.6, 6.2), (0.8, -2.3, 3.9), lens=33)       # quick push in on his reaction
+    an.key_cam(cam, F(7.10), (0.3, -9.6, 6.5), (0.4, -3.0, 3.4), lens=32)
+    an.key_cam(cam, F(7.52), (0.9, -7.6, 6.2), (0.8, -2.3, 3.9), lens=33)       # quick push in on his reaction
     an.key_cam(cam, F(T_END), (1.1, -8.0, 6.6), (1.0, -2.0, 4.6), lens=32)
     for fc in bs.fcurves(cam.animation_data.action):
         for kp in fc.keyframe_points:
