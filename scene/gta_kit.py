@@ -122,7 +122,7 @@ def city_street(seed=1, x_len=60):
     rp.data.materials.append(road)
     rp.location = (0, 8 - 8 + 8, 0.0)          # plane spans y 0..16 -> only 0..8 visible as road
     rp.location = (0, 8, 0.0)
-    for k in (-1, 1):                         # repeat the road texture strip along x
+    for k in [i for i in range(-int(x_len / 64) - 1, int(x_len / 64) + 2) if i != 0]:   # repeat the road strip along x
         cp = rp.copy()
         cp.data = rp.data
         cp.location = (k * 32, 8, 0)
@@ -207,6 +207,13 @@ def car(name, color="taxi", kind="sedan", door=False, scale=2.0, side=1):
         for sy in (-0.45, 0.45):
             bs.box(f"{name}_seatb{sy}", (0.25, 0.7, 0.75), (-0.75, sy, z0 + body_h + 0.25), seat_m, 0.08, parent=root)
         bs.box(f"{name}_tub", (2.2, W - 0.35, 0.3), (-0.3, 0, z0 + body_h - 0.05), seat_m, 0.05, parent=root)
+        bpy.ops.mesh.primitive_torus_add(major_radius=0.22, minor_radius=0.035, major_segments=24, minor_segments=8)
+        wh = bpy.context.object                         # steering wheel in front of the driver's seat
+        wh.name = f"{name}_wheel"
+        bs._finish(wh, seat_m)
+        wh.parent = root
+        wh.location = (0.05, side * 0.45, z0 + body_h + 0.22)
+        wh.rotation_euler = (0, R(-65), 0)
     for sx in (-1, 1):
         for sy in (-1, 1):
             x, y = sx * (L / 2 - 0.85), sy * (W / 2 - 0.05)

@@ -94,10 +94,10 @@ def key_obj(o, f, loc, rot):
     o.keyframe_insert("rotation_euler", frame=f)
 
 
-def base_scene(w, h_, samples, seed=3):
+def base_scene(w, h_, samples, seed=3, x_len=60):
     sc = an.era_scene("2026", w, h_, samples, frames=NF, fps=FPS)
     gk.daylight(sc)
-    gk.city_street(seed=seed)
+    gk.city_street(seed=seed, x_len=x_len)
     return sc
 
 
@@ -141,7 +141,7 @@ def gag_taxi(w=270, h_=480, samples=6):
         seat_w = p + Euler((0, pitch, yaw_c)).to_matrix() @ seat_local
         # the driver sits in it until he is pulled out at 3.02
         if t < 3.02:
-            key_obj(drv["root"], f, seat_w + Vector((0, 0, -2.0 * 0.92 + 0.35)), (0, 0, yaw_c - R(90)))
+            key_obj(drv["root"], f, seat_w + Vector((0, 0, -2.0 * 0.92 + 0.35)), (0, 0, yaw_c + R(90)))
         f += 1
     # driver seated pose (and steering), then the yank: out through the open door, then a flop onto the road
     for k in ("hipL", "hipR"):
@@ -160,7 +160,7 @@ def gag_taxi(w=270, h_=480, samples=6):
     land = Vector((door_mid.x - 5.0, -0.9, 0.25))                          # on the sidewalk, well to camera-left (clear of him)
     for k in range(0, 13):                                                  # dragged out sideways
         u = smooth(k / 12)
-        key_obj(drv["root"], F(3.02 + 0.12 * k / 12), seat_stop.lerp(out_pt, u), (R(-15) * u, 0, yaw_c - R(90) + R(25) * u))
+        key_obj(drv["root"], F(3.02 + 0.12 * k / 12), seat_stop.lerp(out_pt, u), (R(-15) * u, 0, yaw_c + R(90) + R(25) * u))
     for k in range(1, 19):                                                  # flung, tumbling, onto his back
         u = k / 18
         P = out_pt.lerp(land + Vector((0, 0, 0.45)), u) + Vector((0, 0, 2.2 * 4 * u * (1 - u)))
@@ -219,7 +219,7 @@ def gag_taxi(w=270, h_=480, samples=6):
     an.kloc(h.root, F(3.18), tuple(door_w))
     an.kloc(h.root, F(3.24), (door_mid.x, door_mid.y - 1.5, 0.35))      # steps into the doorway
     an.kloc(h.root, F(3.30), tuple(seat_hero + Vector((0, -1.6, -0.5))))  # ducks in through the door
-    an.krot(h.root, F(3.30), (0, 0, yaw_c - R(90)))
+    an.krot(h.root, F(3.30), (0, 0, yaw_c + R(90)))
     rest_arms(h, F(3.22))
     stand_legs(h, F(3.20))
     sit(h, F(3.36))
@@ -234,7 +234,7 @@ def gag_taxi(w=270, h_=480, samples=6):
         t = (f - 1) / FPS
         p, pitch = car_at(t)
         sw = p + Euler((0, pitch, yaw_c)).to_matrix() @ seat_local + Vector((0, 0, -2.0 + 0.1))
-        key_obj(h.root, f, sw, (0, pitch, yaw_c - R(90)))
+        key_obj(h.root, f, sw, (0, pitch, yaw_c + R(90)))
         f += 1
     for s in "RL":                                          # hands on the wheel
         h.fk(F(3.40), [s + "Arm", s + "ForeArm"], [arm(h, s, 70, 10), [(LAT, -45)]])
@@ -855,7 +855,163 @@ def base_scene_open(w, h_, samples):
     return sc
 
 
-GAGS = {"taxi": gag_taxi, "shop": gag_shop, "roof": gag_roof}
+# =============================================================== gag 4: traffic
+def z_letter(name, size=0.9):
+    bpy.ops.object.text_add()
+    t = bpy.context.object
+    t.name = name
+    t.data.body = "Z"
+    t.data.size = size
+    t.data.extrude = 0.06
+    t.data.align_x = "CENTER"
+    t.data.materials.append(an.emissive("zz", (1.0, 1.0, 1.0), 1.5)[0])
+    t.rotation_euler = (R(90), 0, R(-90))                  # faces the camera in front of the car
+    return t
+
+
+def gag_traffic(w=270, h_=480, samples=6):
+    import random as _r
+    sc = base_scene(w, h_, samples, seed=5, x_len=170)
+    for o in [o for o in bpy.data.objects if o.name.startswith("bench")]:
+        bpy.data.objects.remove(o)
+    rnd = _r.Random(12)
+    red = gk.car("redcar", "red", "sport", side=-1)
+    RC = red["root"]
+    yaw_r = R(180)                                          # points toward -x (screen left)
+    LANES = (2.0, 6.0)                                      # cars are 4.2 wide: one per side of the road
+    PARK = Vector((2.0, 2.0, 0.0))                         # stuck in the jam in real life
+    SIDE_Y = -1.9                                          # GTA: swerves onto the sidewalk and blasts past the jam
+    WP = [(2.00, PARK), (2.45, PARK), (2.62, Vector((-5.0, 0.8, 0))), (2.80, Vector((-12.0, SIDE_Y, 0))),
+          (3.60, Vector((-52.0, SIDE_Y, 0))), (4.00, Vector((-78.0, SIDE_Y, 0)))]
+
+    def weave(t):
+        for (ta, Pa), (tb, Pb) in zip(WP, WP[1:]):
+            if ta <= t <= tb:
+                u = (t - ta) / (tb - ta)
+                p = Pa.lerp(Pb, u)
+                p.y = lerp(Pa.y, Pb.y, smooth(u))
+                steer = math.atan2((Pb.y - Pa.y) * 1.5 * 6 * u * (1 - u), max(1e-3, abs(Pb.x - Pa.x)))
+                return p, yaw_r + steer
+        return WP[-1][1], yaw_r
+
+    cols = [c for c in gk.CAR_COLORS if c not in ("red", "taxi")]
+    traffic = []
+    k = 0
+    for ly in LANES:
+        x = -85.0 + rnd.uniform(0, 3)
+        while x < 45:
+            pos = Vector((x, ly, 0))
+            if not (ly == PARK.y and abs(x - PARK.x) < 6.0):
+                kind = rnd.choice(["sedan", "sedan", "suv"])
+                c = gk.car(f"tcar{k}", rnd.choice(cols), kind)
+                c["root"].location = pos
+                c["root"].rotation_euler = (0, 0, yaw_r if ly < 4 else 0)
+                traffic.append(c)
+                k += 1
+            x += 10.2 + rnd.uniform(0, 1.2)
+    # street furniture on his sidewalk gets knocked flying as he passes
+    for o in [o for o in bpy.data.objects if o.name.startswith(("lamp", "bench"))]:
+        pass
+    # hero in the driver's seat (rides with the car)
+    h = an.Hero(loc=(0, -20, 0), rot_z=0, arms_down=24)
+    sc.render.fps, sc.render.fps_base = FPS, 1.0
+    seat_local = red["seat"].location.copy() * RC.scale[0]
+    sit(h, 1)
+    for s in "RL":
+        h.fk(1, [s + "Arm", s + "ForeArm"], [arm(h, s, 55, 12), [(LAT, -40)]])
+
+    f = 1
+    while f <= NF:
+        t = (f - 1) / FPS
+        if t < 2.45:
+            idle = 0.02 * math.sin(2 * math.pi * 9 * t) if t >= 2.0 else 0.0     # engine shake when he revs
+            p, hd = PARK + Vector((0, 0, abs(idle))), yaw_r
+            pitch = R(-2.5) * smooth((t - 2.25) / 0.2) if t >= 2.25 else 0.0      # squats back as he floors it
+        else:
+            p, hd = weave(t)
+            pitch = R(-2.5) * (1 - smooth((t - 2.45) / 0.3))
+        rot = (0, pitch, hd)
+        key_obj(RC, f, tuple(p), rot)
+        sw = p + Euler(rot).to_matrix() @ seat_local + Vector((0, 0, -2.0 + 0.35))
+        key_obj(h.root, f, tuple(sw), (0, pitch, hd + R(90)))
+        f += 1
+
+    for o in [o for o in bpy.data.objects if o.name.startswith("lamp") and not o.name.startswith("lamphead")]:
+        k_ = o.name[4:]
+        head = bpy.data.objects.get("lamphead" + k_)
+        pivot = bs.empty(f"lamp_pivot{k_}", (o.location.x, o.location.y, 0.25))
+        for part in (o, head):
+            if part:
+                mw = part.matrix_world.copy()
+                part.parent = pivot
+                part.matrix_parent_inverse = pivot.matrix_world.inverted()
+        t_hit = None
+        for i in range(201):
+            tt = 2.45 + 1.55 * i / 200
+            if weave(tt)[0].x <= o.location.x + 4.6:
+                t_hit = tt
+                break
+        if t_hit:
+            an.krot(pivot, F(t_hit) - 1, (0, 0, 0))
+            an.krot(pivot, F(t_hit + 0.18), (R(-85), R(10), R(-30)))      # snapped flat onto the sidewalk
+            ev("crash", t_hit)
+
+    # ---------------- real life: bored -> sleepy -> nods off, Zzz
+    h.face(1, "deadpan")
+    h.face(F(0.95), "sleepy")
+    h.face(F(1.45), "closed")
+    h.face(F(1.62), "blinkdp")
+    h.face(F(1.70), "closed")
+    for t, nod in ((0.95, 0), (1.25, 10), (1.5, 26), (1.62, 4), (1.8, 28), (1.98, 30)):
+        h.fk(F(t), ["Head"], [[(LAT, nod)]])
+    for t, a in ((0.95, 55), (1.6, 40), (1.98, 35)):
+        for s in "RL":
+            h.fk(F(t), [s + "Arm", s + "ForeArm"], [arm(h, s, a, 12), [(LAT, -40 + (55 - a))]])
+    ev("traffic_amb", 0.0, t1=2.0)
+    ev("honk_far", 0.35)
+    ev("honk_far", 1.15)
+    ev("yawn", 1.0)
+    ev("snore", 1.55, t1=2.0)
+    sc.frame_set(F(1.5))
+    head_w = h.arm.matrix_world @ h.arm.pose.bones[h.bones["Head"]].head
+    for i, t0 in enumerate((1.50, 1.68, 1.84)):
+        zl = z_letter(f"z{i}", 0.55 + 0.15 * i)
+        an.kvis(zl, 1, False)
+        an.kvis(zl, F(t0), True)
+        an.kvis(zl, F(T_HALF), False)
+        for k_, u in enumerate((0.0, 1.0)):
+            zl.location = head_w + Vector((0.6 + 0.6 * u, -0.5, 1.6 + 1.3 * u + 0.3 * i))
+            zl.keyframe_insert("location", frame=F(t0 + 0.45 * u))
+    # ---------------- GTA: sunglasses, rev, floors it through the jam
+    h.fk(F(T_HALF), ["Head"], [[]])
+    h.face(F(T_HALF), "cool")
+    for s in "RL":
+        h.fk(F(T_HALF), [s + "Arm", s + "ForeArm"], [arm(h, s, 62, 14), [(LAT, -35)]])
+    for t, lean in ((2.25, 0), (2.45, -12), (2.7, 4), (2.95, -4), (3.2, 4), (3.45, -4)):
+        h.fk(F(t), ["Spine"], [[(FWD, lean * 0.5), (LAT, -4 if t >= 2.45 else 0)]])
+    ev("rev", 2.10)
+    ev("rev", 2.28)
+    ev("screech", 2.45, t1=2.75)
+    ev("engine", 2.45, t1=4.0)
+    for t in (2.70, 2.90, 3.10, 3.30, 3.50):
+        ev("honk", t)
+    ev("curb", 2.70)
+
+    # ---------------- camera
+    cam = bs.add_camera((0, 0, 0), (0, 0, 1), lens=35)
+    shots(cam, [
+        (0.00, 0.95, (26.0, -6.0, 18.0), (-8.0, 4.0, 0.0), (24.0, -6.0, 17.0), (-8.0, 4.0, 0.0), 30),      # aerial down the road: the jam
+        (0.95, 2.00, (-5.6, 0.6, 5.0), (2.0, 2.4, 3.7), (-5.2, 0.7, 4.9), (2.0, 2.4, 3.7), 34),          # in front of his car: sleepy driver
+        (2.00, 2.45, (-4.6, 0.9, 4.7), (2.0, 2.4, 3.8), (-4.2, 1.0, 4.6), (2.0, 2.4, 3.8), 38),          # closer: shades on, revs
+        (2.45, 4.00, (14.0, -10.0, 17.0), (-6.0, 1.0, 0.0), (-34.0, -10.0, 17.0), (-54.0, 1.0, 0.0), 30), # aerial chase down the sidewalk
+    ])
+    an.FPS = FPS
+    an.shake_cam(cam, F(2.05), F(2.45), 0.02, seed=41)
+    print("quaternion sign flips repaired:", an.fix_rotation_keys(h.arm), "| speed-limit passes:", an.limit_arm_speed(h.arm, max_deg=9.0, iters=200))
+    return sc
+
+
+GAGS = {"taxi": gag_taxi, "shop": gag_shop, "roof": gag_roof, "traffic": gag_traffic}
 
 
 def main():
