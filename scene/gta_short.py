@@ -72,6 +72,57 @@ def stand_legs(h, f):
         h.fk(f, [s + "UpLeg", s + "Leg", s + "Foot"], [[], [], []])
 
 
+# ------------------------------------------------------------------ acting layer (all gags)
+FACE_LOG = []                                             # (frame, name) of every expression change
+HEROES = []
+_orig_face = an.Hero.face
+
+
+def _logged_face(self, frame, name):
+    FACE_LOG.append((frame, name))
+    if self not in HEROES:
+        HEROES.append(self)
+    return _orig_face(self, frame, name)
+
+
+an.Hero.face = _logged_face
+BLINK_OF = {"smile": "blink", "deadpan": "blinkdp", "sad": "blinkdp", "worried": "blinkdp", "angry": "blinkdp",
+            "smirk": "blinkdp"}
+
+
+def finish_acting():
+    """Natural blinks every ~1-1.6 s on open-eyed faces, and a slow breath in the upper spine."""
+    import random as _r
+    if not HEROES:
+        return
+    h = HEROES[0]
+    log = sorted(FACE_LOG)
+    rnd = _r.Random(3)
+
+    def face_at(f):
+        cur = None
+        for fr, n in log:
+            if fr <= f:
+                cur = n
+        return cur
+
+    changes = [fr for fr, _ in log]
+    t = 0.55
+    while t < T_END - 0.2:
+        f = F(t)
+        cur = face_at(f)
+        if cur in BLINK_OF and all(abs(f - c) > 14 for c in changes):
+            _orig_face(h, f, BLINK_OF[cur])
+            _orig_face(h, f + 9, cur)
+            t += rnd.uniform(1.0, 1.6)
+        else:
+            t += 0.1
+    t = 0.0
+    while t <= T_END:                                     # breathing: a gentle rise/fall of the chest
+        h.fk(F(t), ["Spine1"], [[(LAT, 1.6 * math.sin(2 * math.pi * t / 1.15))]])
+        t += 0.1
+
+
 def shots(cam, plan):
     """plan: list of (t0, t1, loc0, tgt0, loc1, tgt1, lens). Hard cuts between shots, smooth moves inside."""
     for t0, t1, l0, g0, l1, g1, lens in plan:
@@ -184,6 +235,24 @@ def gag_taxi(w=270, h_=480, samples=6):
     h.face(F(1.55), "sad")
     h.fk(F(1.6), ["Head"], [[(UP, 0)]])
     h.fk(F(1.9), ["Head"], [[(UP, 30), (LAT, 4)]])        # turns to watch it go
+    # he turns three-quarters to watch the street, leans out hopefully, his head follows the taxi past him
+    for fr in (1, F(1.95)):
+        an.krot(h.root, fr, (0, 0, R(55)))
+    an.krot(h.root, F(T_HALF), (0, 0, 0))
+    for fc in bs.fcurves(h.root.animation_data.action):
+        for kp in fc.keyframe_points:
+            if abs(kp.co[0] - F(1.95)) < 0.5:
+                kp.interpolation = "CONSTANT"
+    for t, look, lean in ((0.0, -10, 4), (0.5, -15, 8), (0.9, -10, 10), (1.15, 25, 8), (1.4, 60, 2), (1.62, 70, 0)):
+        h.fk(F(t), ["Head"], [[(UP, look), (LAT, 4)]])
+        h.fk(F(t), ["Spine"], [[(LAT, lean)]])
+    # ...and when it's gone: a deflated sigh - shoulders drop, head hangs
+    h.fk(F(1.70), ["Spine"], [[(LAT, -3)]])                 # breath in
+    h.fk(F(1.85), ["Spine"], [[(LAT, 14)]])                 # slump
+    h.fk(F(1.85), ["Head"], [[(UP, 40), (LAT, 22)]])
+    h.scale_key(F(1.70), "Spine", (0.98, 1.03, 0.98))
+    h.scale_key(F(1.88), "Spine", (1.03, 0.96, 1.03))
+    ev("sigh", 1.72)
     ev("honk_far", 0.30)
     ev("car_pass", 0.85, t1=1.45)
     ev("sad", 1.62)
@@ -194,6 +263,9 @@ def gag_taxi(w=270, h_=480, samples=6):
     for t, a in ((2.05, 0), (2.22, 1), (2.34, 0), (2.46, 1)):
         for s, sg in (("R", 1), ("L", -1)):
             h.fk(F(t), [s + "Arm", s + "ForeArm"], [arm(h, s, 55 + 6 * a, 18), [(LAT, -70 - 8 * a)]])
+    for t, roll in ((2.05, 0), (2.22, 6), (2.34, -4), (2.46, 6)):       # shoulders roll with each knuckle crack
+        h.fk(F(t), ["Spine"], [[(FWD, roll), (LAT, 6)]])
+    h.fk(F(2.05), ["Head"], [[(LAT, 10)]])                               # chin down, glaring up
     ev("evil", 2.02)
     ev("crack", 2.24)
     ev("crack", 2.46)
@@ -204,6 +276,12 @@ def gag_taxi(w=270, h_=480, samples=6):
     an.krot(h.root, F(2.55), (0, 0, 0))
     an.kloc(h.root, F(2.80), tuple(door_w))
     an.krot(h.root, F(2.80), (0, 0, R(180)))               # faces the car
+    for st in legs_walk(h, 2.55, 2.80, period=0.26, A=34, K=50):        # real steps over to the door
+        ev("step", st + 0.02)
+    h.fk(F(2.55), ["Spine"], [[(LAT, 6)]])
+    h.fk(F(2.92), ["Spine"], [[(LAT, 12)]])                              # leans in to grab him (anticipation)
+    h.fk(F(3.08), ["Spine"], [[(LAT, -16)]])                             # throws his weight back: the yank
+    h.fk(F(3.20), ["Spine"], [[(LAT, 0)]])
     hg = taxi["door_hinge"]
     an.krot(hg, F(2.82), (0, 0, 0))
     an.krot(hg, F(2.95), (0, 0, R(-80)))                   # door flung open toward him
@@ -453,8 +531,9 @@ def gag_shop(w=270, h_=480, samples=6):
     for st in legs_walk(h, 0.0, 1.0):
         ev("step", st + 0.03)
     ev("cart", 0.0, t1=1.0)
-    s2 = 0.45
-    h.fk(F(0.5), ["Head"], [[(UP, -8)]])
+    for k_, t in enumerate([0.05 + 0.21 * n for n in range(5)]):         # happy little head-bob to the shop music
+        h.fk(F(t), ["Head"], [[(FWD, 6 if k_ % 2 else -6), (LAT, -3)]])
+    ev("hum", 0.1, t1=0.95)
     # ---------------- real life 2: at the checkout, pays the cashier, both happy
     HC = Vector((10.0, 0.3, 0.0))                          # hero at the counter, facing +x (the cashier)
     yawc = R(90)
@@ -475,6 +554,9 @@ def gag_shop(w=270, h_=480, samples=6):
     h.reach(F(1.62), "L", give, pole=(0, -1, -1), root=rootc)
     h.reach(F(1.85), "L", HC + Vector((0.9, -0.9, 3.0)), pole=(0, -1, -1), root=rootc)
     h.face(F(1.55), "closed")
+    h.fk(F(1.50), ["Head"], [[(LAT, 0)]])
+    h.fk(F(1.62), ["Head"], [[(LAT, 14)]])                               # a polite little nod: "thank you"
+    h.fk(F(1.78), ["Head"], [[(LAT, 0)]])
     gk.set_noob_face(cashier, 1, "smile")
     for t, rx in ((1.0, 0), (1.45, -60), (1.62, -70), (1.80, -150), (1.88, -170), (1.95, -150)):   # takes it, waves
         gk.key_joint(cashier, F(t), "shL", rx=rx, ry=(0 if t < 1.75 else (10 if int(t * 40) % 2 else -10)))
@@ -506,6 +588,8 @@ def gag_shop(w=270, h_=480, samples=6):
     h.scale_key(F(2.18), "Spine", (1.0, 1.0, 1.0))
     h.scale_key(F(2.24), "Spine", (0.97, 1.05, 0.97))
     h.scale_key(F(2.34), "Spine", (1.0, 1.0, 1.0))
+    for t, lean in ((2.10, 4), (2.24, 12), (2.6, 10), (3.1, 12), (3.4, 6)):   # leans in on the counter, menacing
+        h.fk(F(t), ["Spine"], [[(LAT, lean)]])
     ev("gun_cock", 2.20)
     ev("sting", 2.22)
     # bag swings up onto the counter (still in his hand) at 2.9
@@ -783,6 +867,9 @@ def gag_roof(w=270, h_=480, samples=6):
     h.face(F(0.95), "pain")
     h.face(F(1.55), "sad")
     h.fk(F(0.95), ["Head"], [[(LAT, 8)]])
+    for t, sh_ in ((1.05, 0), (1.25, -12), (1.42, 12), (1.58, -8), (1.75, 0)):   # winces, shakes his head
+        h.fk(F(t), ["Head"], [[(UP, sh_), (LAT, 10)]])
+    h.fk(F(1.80), ["Spine"], [[(LAT, 10)]])                                   # sags on the crutches
     ev("crutch", 1.05)
     ev("crutch", 1.45)
     ev("groan", 1.0)
@@ -819,18 +906,20 @@ def gag_roof(w=270, h_=480, samples=6):
     ev("boing", up0 + 0.02)
     ev("land", up1)
     # dusts his shoulders off, puts on the shades, strolls away
-    for t, k in ((3.40, 0), (3.50, 1), (3.60, 0)):
+    for t, k in ((3.46, 0), (3.56, 1), (3.66, 0)):
         h.fk(F(t), ["RArm", "RForeArm"], [arm(h, "R", BR_UP + 8 * k, BR_IN), [(LAT, BR_EL)]])
     ev("brush", 3.42)
     ev("brush", 3.55)
     h.face(F(3.66), "cool")
+    h.fk(F(3.66), ["Head"], [[(LAT, -10)]])                                   # chin up, cool
+    h.fk(F(3.66), ["Spine"], [[(LAT, -5)]])                                   # chest out
     ev("cool", 3.66)
-    rest_arms(h, F(3.70))
+    rest_arms(h, F(3.86))
     stroll0 = 3.72
     for f in range(F(stroll0), NF + 1):
         t = (f - 1) / FPS
         u = (t - stroll0) / (T_END - stroll0)
-        key_obj(h.root, f, tuple(LAND + Vector((0.6 + 3.2 * u, 0.6, 0.06 * abs(math.sin(math.pi * t / 0.22))))), (0, 0, R(-90) * smooth(u / 0.3)))
+        key_obj(h.root, f, tuple(LAND + Vector((0.6 + 3.2 * u, 0.6, 0.06 * abs(math.sin(math.pi * t / 0.22))))), (0, 0, R(-90) * smooth(u / 0.6)))
     for st in legs_walk(h, stroll0, T_END, period=0.44, A=26, K=40):
         ev("step", st + 0.03)
 
@@ -959,14 +1048,17 @@ def gag_traffic(w=270, h_=480, samples=6):
     # ---------------- real life: bored -> sleepy -> nods off, Zzz
     h.face(1, "deadpan")
     h.face(F(0.95), "sleepy")
-    h.face(F(1.45), "closed")
+    h.face(F(1.42), "deadpan")
+    h.face(F(1.48), "closed")
     h.face(F(1.62), "blinkdp")
     h.face(F(1.70), "closed")
-    for t, nod in ((0.95, 0), (1.25, 10), (1.5, 26), (1.62, 4), (1.8, 28), (1.98, 30)):
+    for t, nod in ((1.42, 0), (1.5, 20), (1.62, 4), (1.8, 28), (1.98, 30)):
         h.fk(F(t), ["Head"], [[(LAT, nod)]])
-    for t, a in ((0.95, 55), (1.6, 40), (1.98, 35)):
-        for s in "RL":
-            h.fk(F(t), [s + "Arm", s + "ForeArm"], [arm(h, s, a, 12), [(LAT, -40 + (55 - a))]])
+    for t, a, el in ((0.95, 55, -40), (1.05, 150, -20), (1.30, 165, -10), (1.42, 55, -40), (1.6, 40, -25), (1.98, 35, -20)):
+        for s in "RL":                                                      # big stretching yawn, then back to the wheel
+            h.fk(F(t), [s + "Arm", s + "ForeArm"], [arm(h, s, a, 12 if a < 100 else -15), [(LAT, el)]])
+    h.fk(F(1.05), ["Head"], [[(LAT, -18)]])                                 # head back for the yawn
+    h.fk(F(1.30), ["Head"], [[(LAT, -22)]])
     ev("traffic_amb", 0.0, t1=2.0)
     ev("honk_far", 0.35)
     ev("honk_far", 1.15)
@@ -1021,6 +1113,7 @@ def main():
     if mode == "build":
         w, h_, s = (int(x) for x in sys.argv[4:7]) if len(sys.argv) >= 7 else (270, 480, 6)
         GAGS[gag](w, h_, s)
+        finish_acting()
         with open(os.path.join(out, f"events_{gag}.json"), "w") as fh:
             json.dump(sorted(EVENTS, key=lambda e: e["t"]), fh, indent=1)
         bpy.ops.wm.save_as_mainfile(filepath=blend)
