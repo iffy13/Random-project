@@ -46,6 +46,7 @@ def lerp(a, b, u):
 
 REST_OUT = -10
 HEAD_TURN = float(os.environ.get("HEAD_TURN", -28))
+AIM_UP = float(os.environ.get("AIM_UP", 88)); AIM_IN = float(os.environ.get("AIM_IN", 0))   # arm level, swung in toward the cashier
 
 
 def arm(h, side, raise_fwd=0.0, out=0.0):
@@ -366,7 +367,8 @@ def attach_to_bone(obj, h, side, offset=(0, 0, 0), rot=(0, 0, 0)):
 
 def pistol(name):
     root = bs.empty(name, (0, 0, 0))
-    gm = bs.mat("gun", (0.03, 0.03, 0.035), 0.45, 0.15)
+    root.scale = (1.35, 1.35, 1.35)
+    gm = bs.mat("gun", (0.10, 0.10, 0.11), 0.35, 0.3)
     bs.box(f"{name}_slide", (0.22, 1.05, 0.28), (0, 0.42, 0.12), gm, 0.03, parent=root)
     bs.box(f"{name}_grip", (0.2, 0.3, 0.6), (0, 0.0, -0.18), gm, 0.03, parent=root)
     bs.box(f"{name}_guard", (0.06, 0.3, 0.06), (0, 0.18, -0.08), gm, 0.0, parent=root)
@@ -485,9 +487,9 @@ def gag_shop(w=270, h_=480, samples=6):
     attach_to_bone(bag, h, "R", offset=(0, 0.55, 0), rot=(0, 0, R(90)))
     rest_arms(h, F(T_HALF))
     h.fk(F(2.05), ["LArm", "LForeArm"], [arm(h, "L", 40), [(LAT, -30)]])
-    h.fk(F(2.22), ["LArm", "LForeArm"], [arm(h, "L", 92, 8), [(LAT, 0)]])         # snaps the gun up: aims
-    for t, wob in ((2.3, 3), (2.45, -3), (2.6, 2), (2.8, -2), (3.0, 2)):
-        h.fk(F(t), ["LArm", "LForeArm"], [arm(h, "L", 90 + wob, 8), [(LAT, 0)]])
+    h.fk(F(2.22), ["LArm", "LForeArm"], [arm(h, "L", AIM_UP, AIM_IN), [(LAT, 0)]])   # snaps the gun up: straight arm, level aim
+    for t, wob in ((2.3, 2), (2.45, -2), (2.6, 1), (2.8, -1), (3.0, 1)):
+        h.fk(F(t), ["LArm", "LForeArm"], [arm(h, "L", AIM_UP + wob, AIM_IN), [(LAT, 0)]])
     h.fk(F(2.10), ["Head"], [[(UP, HEAD_TURN), (LAT, -6)]])          # glares half toward us
     h.fk(F(2.55), ["Head"], [[(UP, HEAD_TURN), (LAT, -6)]])
     h.fk(F(2.62), ["Head"], [[]])
@@ -555,7 +557,7 @@ def gag_shop(w=270, h_=480, samples=6):
     shots(cam, [
         (0.00, 1.00, (0.6, -6.5, 4.8), (0.0, 3.0, 3.0), (0.6, -9.0, 4.8), (0.0, 0.5, 3.0), 32),        # aisle: he pushes the cart at us
         (1.00, 2.00, (9.0, -11.5, 5.4), (11.8, 0.6, 3.2), (9.4, -11.0, 5.4), (11.8, 0.6, 3.2), 30),     # checkout, front-left
-        (2.00, 2.55, (13.4, -4.4, 4.9), (10.6, 0.3, 4.1), (13.2, -4.0, 4.9), (10.6, 0.3, 4.1), 34),    # front three-quarter: his angry face + the gun
+        (2.00, 2.55, (12.3, -8.6, 4.5), (12.3, 0.4, 4.0), (12.3, -8.0, 4.5), (12.3, 0.4, 4.0), 30),    # profile two-shot: arm straight out, gun pointed at the cashier
         (2.55, 3.20, (6.0, -3.6, 6.3), (13.6, 0.7, 4.0), (6.3, -3.3, 6.2), (13.6, 0.7, 4.0), 34),       # over his shoulder: hands up
         (3.20, 3.55, (13.2, -7.0, 4.6), (11.6, 0.8, 3.4), (13.1, -6.7, 4.6), (11.6, 0.8, 3.4), 32),     # low, front: cash flies into the bag
         (3.55, 4.00, (4.0, -14.5, 6.0), (10.0, -2.5, 3.0), (3.0, -15.5, 6.0), (8.5, -5.0, 3.0), 30),   # wide: he runs
