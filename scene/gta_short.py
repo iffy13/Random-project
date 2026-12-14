@@ -45,6 +45,7 @@ def lerp(a, b, u):
 
 
 REST_OUT = -10
+HEAD_TURN = float(os.environ.get("HEAD_TURN", -28))
 
 
 def arm(h, side, raise_fwd=0.0, out=0.0):
@@ -301,7 +302,7 @@ def store_set():
     bs.box("till", (0.9, 0.8, 0.7), (12.6, 2.4, 2.55), bs.mat("till_m", (0.15, 0.15, 0.17), 0.4), 0.05)
     bs.box("till_screen", (0.06, 0.6, 0.4), (12.15, 2.4, 2.75), an.emissive("till_scr", (0.3, 0.8, 1.0), 2.0)[0], 0.02)
     # glass shop front with daylight behind
-    sky = an.emissive("shop_sky", (0.75, 0.88, 1.0), 1.2)[0]
+    sky = an.emissive("shop_sky", (0.62, 0.78, 0.95), 0.45)[0]
     bs.box("shopfront", (0.2, 40, 9), (22, 0, 4.5), sky, 0.0)
     bs.box("exit_door", (0.25, 4, 6.5), (21.8, -6, 3.25), bs.mat("door_glass", (0.6, 0.8, 0.9), 0.05), 0.0)
 
@@ -480,14 +481,16 @@ def gag_shop(w=270, h_=480, samples=6):
 
     # ---------------- GTA: angry, gun up, bag in the other hand; cashier freezes, hands up; stuffs the bag; he runs
     h.face(F(T_HALF), "angry")
-    attach_to_bone(gun, h, "L", offset=(0, 0.45, 0.05), rot=(R(-90), 0, 0))     # near-side hand: the gun reads on camera
+    attach_to_bone(gun, h, "L", offset=(0, 0.30, 0.05), rot=(R(-90), 0, R(90)))  # handle in his fist, barrel along the arm
     attach_to_bone(bag, h, "R", offset=(0, 0.55, 0), rot=(0, 0, R(90)))
     rest_arms(h, F(T_HALF))
     h.fk(F(2.05), ["LArm", "LForeArm"], [arm(h, "L", 40), [(LAT, -30)]])
     h.fk(F(2.22), ["LArm", "LForeArm"], [arm(h, "L", 92, 8), [(LAT, 0)]])         # snaps the gun up: aims
     for t, wob in ((2.3, 3), (2.45, -3), (2.6, 2), (2.8, -2), (3.0, 2)):
         h.fk(F(t), ["LArm", "LForeArm"], [arm(h, "L", 90 + wob, 8), [(LAT, 0)]])
-    h.fk(F(2.10), ["Head"], [[(LAT, -6)]])
+    h.fk(F(2.10), ["Head"], [[(UP, HEAD_TURN), (LAT, -6)]])          # glares half toward us
+    h.fk(F(2.55), ["Head"], [[(UP, HEAD_TURN), (LAT, -6)]])
+    h.fk(F(2.62), ["Head"], [[]])
     h.scale_key(F(2.18), "Spine", (1.0, 1.0, 1.0))
     h.scale_key(F(2.24), "Spine", (0.97, 1.05, 0.97))
     h.scale_key(F(2.34), "Spine", (1.0, 1.0, 1.0))
@@ -505,10 +508,10 @@ def gag_shop(w=270, h_=480, samples=6):
     # cashier stuffs cash: bills fly from the till into the bag
     import random as _r
     rnd = _r.Random(4)
-    cash_m = bs.mat("cash2", (0.35, 0.72, 0.38), 0.6)
-    for i in range(14):
-        b = bs.box(f"bill{i}", (0.05, 0.5, 0.28), (0, 0, 0), cash_m, 0.0)
-        t0 = 3.22 + 0.025 * i
+    cash_m = an.emissive("cash2", (0.25, 0.85, 0.35), 0.6)[0]                 # bright money green
+    for i in range(22):
+        b = bs.box(f"bill{i}", (0.06, 0.85, 0.45), (0, 0, 0), cash_m, 0.0)    # big, readable bills
+        t0 = 3.21 + 0.014 * i
         an.kvis(b, 1, False)
         an.kvis(b, F(t0), True)
         p0 = Vector((12.6, 2.2, 3.0))
@@ -552,9 +555,10 @@ def gag_shop(w=270, h_=480, samples=6):
     shots(cam, [
         (0.00, 1.00, (0.6, -6.5, 4.8), (0.0, 3.0, 3.0), (0.6, -9.0, 4.8), (0.0, 0.5, 3.0), 32),        # aisle: he pushes the cart at us
         (1.00, 2.00, (9.0, -11.5, 5.4), (11.8, 0.6, 3.2), (9.4, -11.0, 5.4), (11.8, 0.6, 3.2), 30),     # checkout, front-left
-        (2.00, 2.55, (11.6, -5.6, 4.6), (10.8, 0.3, 4.0), (11.5, -5.2, 4.6), (10.8, 0.3, 4.0), 36),    # side-front: gun snaps up in profile, angry
+        (2.00, 2.55, (13.4, -4.4, 4.9), (10.6, 0.3, 4.1), (13.2, -4.0, 4.9), (10.6, 0.3, 4.1), 34),    # front three-quarter: his angry face + the gun
         (2.55, 3.20, (6.0, -3.6, 6.3), (13.6, 0.7, 4.0), (6.3, -3.3, 6.2), (13.6, 0.7, 4.0), 34),       # over his shoulder: hands up
-        (3.20, 4.00, (4.0, -14.5, 6.0), (10.5, -1.5, 3.0), (3.0, -15.5, 6.0), (8.5, -4.5, 3.0), 30),   # wide: stuffs the bag, he runs
+        (3.20, 3.55, (13.2, -7.0, 4.6), (11.6, 0.8, 3.4), (13.1, -6.7, 4.6), (11.6, 0.8, 3.4), 32),     # low, front: cash flies into the bag
+        (3.55, 4.00, (4.0, -14.5, 6.0), (10.0, -2.5, 3.0), (3.0, -15.5, 6.0), (8.5, -5.0, 3.0), 30),   # wide: he runs
     ])
     an.FPS = FPS
     an.shake_cam(cam, F(2.2), F(2.5), 0.03, seed=21)
