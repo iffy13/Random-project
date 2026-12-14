@@ -317,7 +317,7 @@ def build_hero_glb(path=None, scale=100.0, arms_down=24):
     return wrapper
 
 
-FACES = ("scream", "closed", "deadpan", "sad", "blink", "blinkdp")
+FACES = ("scream", "closed", "deadpan", "sad", "blink", "blinkdp", "worried", "smirk", "angry", "pain", "sleepy", "cool")
 FACE_SOCKETS = {}
 
 

@@ -94,8 +94,62 @@ def _blinkdp(d, k):  # blink with the flat deadpan mouth
     d.line([(48 * k, 88 * k), (80 * k, 88 * k)], fill=INK, width=int(2.6 * k))
 
 
+def _worried(d, k):  # brows up and in, small wobbly mouth
+    for cx, sg in ((53, -1), (73, 1)):
+        d.ellipse([(cx - 3.6) * k, 35 * k, (cx + 3.6) * k, 49 * k], fill=INK)
+        d.line([((cx - 7) * k, (27 - 3 * sg) * k), ((cx + 7) * k, (27 + 3 * sg) * k)], fill=INK, width=3 * k)
+    pts = [((48 + 4 * i) * k, (90 + (2 if i % 2 else -2)) * k) for i in range(9)]
+    d.line(pts, fill=INK, width=int(2.4 * k))
+
+
+def _smirk(d, k):  # evil grin: half-lidded eyes under angled brows, one-sided grin with teeth
+    for cx, sg in ((53, -1), (73, 1)):
+        d.chord([(cx - 5) * k, 34 * k, (cx + 5) * k, 48 * k], 0, 180, fill=INK)
+        d.line([((cx - 7) * k, (29 + 4 * sg) * k), ((cx + 7) * k, (29 - 4 * sg) * k)], fill=INK, width=3 * k)
+    d.chord([46 * k, 66 * k, 84 * k, 98 * k], 10, 150, fill=INK)
+    d.chord([49 * k, 69 * k, 81 * k, 93 * k], 15, 145, fill=(245, 245, 240))
+    d.line([(52 * k, 85 * k), (80 * k, 80 * k)], fill=INK, width=int(1.4 * k))
+
+
+def _angry(d, k):  # V brows, gritted teeth
+    for cx, sg in ((53, -1), (73, 1)):
+        d.ellipse([(cx - 3.6) * k, 37 * k, (cx + 3.6) * k, 49 * k], fill=INK)
+        d.line([((cx - 7) * k, (30 + 5 * sg) * k), ((cx + 7) * k, (30 - 5 * sg) * k)], fill=INK, width=int(3.4 * k))
+    d.rectangle([48 * k, 80 * k, 80 * k, 94 * k], fill=INK)
+    d.rectangle([50 * k, 82 * k, 78 * k, 92 * k], fill=(245, 245, 240))
+    for x in range(54, 78, 5):
+        d.line([(x * k, 82 * k), (x * k, 92 * k)], fill=INK, width=int(1.2 * k))
+    d.line([(50 * k, 87 * k), (78 * k, 87 * k)], fill=INK, width=int(1.2 * k))
+
+
+def _pain(d, k):  # squeezed eyes > <, wobbly grimace, sweat drop
+    for cx, sg in ((53, 1), (73, -1)):
+        d.line([((cx - 5 * sg) * k, 36 * k), ((cx + 4 * sg) * k, 41 * k), ((cx - 5 * sg) * k, 46 * k)], fill=INK, width=int(2.8 * k))
+    pts = [((48 + 4 * i) * k, (88 + (3 if i % 2 else -3)) * k) for i in range(9)]
+    d.line(pts, fill=INK, width=int(2.6 * k))
+    d.ellipse([84 * k, 24 * k, 90 * k, 33 * k], fill=(120, 190, 240))
+    d.polygon([(84.3 * k, 27 * k), (87 * k, 18 * k), (89.7 * k, 27 * k)], fill=(120, 190, 240))
+
+
+def _sleepy(d, k):  # drooping lids, open yawning mouth
+    for cx in (53, 73):
+        d.chord([(cx - 5) * k, 38 * k, (cx + 5) * k, 48 * k], 0, 180, fill=INK)
+        d.line([((cx - 6) * k, 42 * k), ((cx + 6) * k, 42 * k)], fill=INK, width=int(2.4 * k))
+    d.ellipse([56 * k, 76 * k, 72 * k, 98 * k], fill=(35, 12, 14))
+    d.ellipse([59 * k, 88 * k, 69 * k, 97 * k], fill=(176, 62, 72))
+
+
+def _cool(d, k):  # black sunglasses + smug smile
+    d.rounded_rectangle([44 * k, 33 * k, 62 * k, 47 * k], radius=4 * k, fill=INK)
+    d.rounded_rectangle([65 * k, 33 * k, 83 * k, 47 * k], radius=4 * k, fill=INK)
+    d.line([(62 * k, 37 * k), (65 * k, 37 * k)], fill=INK, width=2 * k)
+    d.line([(47 * k, 36 * k), (52 * k, 36 * k)], fill=(120, 120, 130), width=k)
+    d.arc([50 * k, 62 * k, 84 * k, 96 * k], 20, 120, fill=INK, width=int(2.6 * k))
+
+
 def hero_face_diffuses():
-    for name, fn in (("scream", _scream), ("closed", _closed), ("deadpan", _deadpan), ("sad", _sad), ("blink", _blink), ("blinkdp", _blinkdp)):
+    for name, fn in (("scream", _scream), ("closed", _closed), ("deadpan", _deadpan), ("sad", _sad), ("blink", _blink), ("blinkdp", _blinkdp),
+                     ("worried", _worried), ("smirk", _smirk), ("angry", _angry), ("pain", _pain), ("sleepy", _sleepy), ("cool", _cool)):
         _hero_face(name, fn)
 
 
