@@ -46,6 +46,7 @@ def lerp(a, b, u):
 
 REST_OUT = -10
 HEAD_TURN = float(os.environ.get("HEAD_TURN", -28))
+GUN_ROLL = [((0, 1, 0), -140)]                     # forearm roll that turns the fist's hole downward
 AIM_UP = float(os.environ.get("AIM_UP", 88)); AIM_IN = float(os.environ.get("AIM_IN", 0))   # arm level, swung in toward the cashier
 
 
@@ -483,13 +484,21 @@ def gag_shop(w=270, h_=480, samples=6):
 
     # ---------------- GTA: angry, gun up, bag in the other hand; cashier freezes, hands up; stuffs the bag; he runs
     h.face(F(T_HALF), "angry")
-    attach_to_bone(gun, h, "L", offset=(0, 0.30, 0.05), rot=(R(-90), 0, R(90)))  # handle in his fist, barrel along the arm
+    # handle runs down through the hole of his C-shaped fist (measured on the mesh), barrel along the forearm;
+    # the wrist is rolled 140 deg so that hole points down while he aims (see GUN_ROLL)
+    attach_to_bone(gun, h, "L", offset=(-0.056, 0.037, -0.074), rot=(R(90), R(172.8), 0))
     attach_to_bone(bag, h, "R", offset=(0, 0.55, 0), rot=(0, 0, R(90)))
     rest_arms(h, F(T_HALF))
-    h.fk(F(2.05), ["LArm", "LForeArm"], [arm(h, "L", 40), [(LAT, -30)]])
-    h.fk(F(2.22), ["LArm", "LForeArm"], [arm(h, "L", AIM_UP, AIM_IN), [(LAT, 0)]])   # snaps the gun up: straight arm, level aim
+    hb = h.arm.pose.bones[h.bones["LHand"]]                # hand straight (no roll) until he draws the gun
+    hb.rotation_mode = "QUATERNION"
+    for fr in (1, F(T_HALF) - 1):
+        hb.rotation_quaternion = (1, 0, 0, 0)
+        hb.keyframe_insert("rotation_quaternion", frame=fr)
+    h.fk(F(T_HALF), ["LArm", "LForeArm", "LHand"], [arm(h, "L", 15), [(LAT, -20)], GUN_ROLL])
+    h.fk(F(2.05), ["LArm", "LForeArm", "LHand"], [arm(h, "L", 40), [(LAT, -30)], GUN_ROLL])
+    h.fk(F(2.22), ["LArm", "LForeArm", "LHand"], [arm(h, "L", AIM_UP, AIM_IN), [(LAT, 0)], GUN_ROLL])   # snaps the gun up: straight arm, level aim
     for t, wob in ((2.3, 2), (2.45, -2), (2.6, 1), (2.8, -1), (3.0, 1)):
-        h.fk(F(t), ["LArm", "LForeArm"], [arm(h, "L", AIM_UP + wob, AIM_IN), [(LAT, 0)]])
+        h.fk(F(t), ["LArm", "LForeArm", "LHand"], [arm(h, "L", AIM_UP + wob, AIM_IN), [(LAT, 0)], GUN_ROLL])
     h.fk(F(2.10), ["Head"], [[(UP, HEAD_TURN), (LAT, -6)]])          # glares half toward us
     h.fk(F(2.55), ["Head"], [[(UP, HEAD_TURN), (LAT, -6)]])
     h.fk(F(2.62), ["Head"], [[]])
@@ -537,7 +546,7 @@ def gag_shop(w=270, h_=480, samples=6):
     rest_arms(h, F(run0))
     for st in legs_walk(h, run0, run1, period=0.30, A=42, K=60):
         ev("step", st + 0.02)
-    h.fk(F(run0), ["LArm", "LForeArm"], [arm(h, "L", 120, 10), [(LAT, -30)]])       # gun waving in the air
+    h.fk(F(run0), ["LArm", "LForeArm", "LHand"], [arm(h, "L", 70, 0), [(LAT, -10)], GUN_ROLL])   # runs with the gun held out
     h.fk(F(run0), ["RArm", "RForeArm"], [arm(h, "R", 30, 0), [(LAT, -20)]])
     h.face(F(run0), "smirk")
     ev("alarm", 3.40, t1=4.0)
