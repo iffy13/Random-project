@@ -46,6 +46,7 @@ def lerp(a, b, u):
 
 REST_OUT = -10
 HEAD_TURN = float(os.environ.get("HEAD_TURN", -28))
+BR_UP = float(os.environ.get("BR_UP", 100)); BR_IN = float(os.environ.get("BR_IN", 10)); BR_EL = float(os.environ.get("BR_EL", -70))
 GUN_ROLL = [((0, 1, 0), -140)]                     # forearm roll that turns the fist's hole downward
 AIM_UP = float(os.environ.get("AIM_UP", 88)); AIM_IN = float(os.environ.get("AIM_IN", 0))   # arm level, swung in toward the cashier
 
@@ -577,7 +578,284 @@ def gag_shop(w=270, h_=480, samples=6):
     return sc
 
 
-GAGS = {"taxi": gag_taxi, "shop": gag_shop}
+# =============================================================== gag 3: the roof
+def attach_bone(obj, h, key, offset=(0, 0, 0), rot=(0, 0, 0)):
+    """Attach obj to any hero bone key ('Head', 'LLeg', 'RForeArm', 'Spine1', ...) with a bone-frame offset."""
+    c = obj.constraints.new("CHILD_OF")
+    c.target = h.arm
+    c.subtarget = h.bones[key]
+    c.inverse_matrix = Matrix.Identity(4)
+    obj.location = offset
+    obj.rotation_euler = rot
+    return c
+
+
+def _sign_tex():
+    from PIL import Image, ImageDraw, ImageFont
+    path = os.path.join(gk.ASSETS, "hospital.png")
+    W, H = 1024, 576                                     # same 16:9 as the wall
+    im = Image.new("RGB", (W, H), (236, 242, 240))
+    d = ImageDraw.Draw(im)
+    d.rectangle([0, 440, W, 470], fill=(70, 170, 120))
+    d.rectangle([0, 0, W, 150], fill=(255, 255, 255))
+    cx, cy = 250, 75                                    # green cross + HOSPITAL lettering high on the wall
+    d.rectangle([cx - 20, cy - 58, cx + 20, cy + 58], fill=(50, 170, 100))
+    d.rectangle([cx - 58, cy - 20, cx + 58, cy + 20], fill=(50, 170, 100))
+    f = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 84)
+    d.text((330, 75), "HOSPITAL", font=f, fill=(40, 120, 85), anchor="lm")
+    for k in range(3):                                   # a couple of windows
+        d.rectangle([120 + k * 320, 230, 300 + k * 320, 380], fill=(150, 195, 220))
+    im.save(path)
+    return path
+
+
+def roof_set():
+    grass = bs.mat("lawn", (0.33, 0.66, 0.27), 0.9)
+    bs.box("lawn", (80, 60, 0.2), (0, 0, -0.1), grass, 0.0)
+    path_m = bs.mat("path", (0.75, 0.73, 0.70), 0.8)
+    bs.box("path", (2.4, 10, 0.06), (3.0, -4.0, 0.03), path_m, 0.0)
+    wall = bs.mat("house_wall", (0.95, 0.93, 0.88), 0.8)
+    trim = bs.mat("house_trim", (0.45, 0.30, 0.22), 0.6)
+    glass = bs.mat("house_glass", (0.45, 0.65, 0.85), 0.1)
+    bs.box("house", (12, 7, 6.0), (0, 4.5, 3.0), wall, 0.05)
+    bs.box("parapet", (12.4, 7.4, 0.35), (0, 4.5, 6.17), bs.mat("parapet", (0.55, 0.55, 0.58), 0.7), 0.03)
+    bs.box("door", (1.8, 0.12, 3.2), (3.0, 0.95, 1.6), trim, 0.03)
+    for wx in (-3.5, 0.0):
+        for wz in (1.9, 4.4):
+            bs.box(f"win{wx}_{wz}", (1.8, 0.1, 1.4), (wx, 0.95, wz), glass, 0.02)
+            bs.box(f"winf{wx}_{wz}", (2.0, 0.08, 1.6), (wx, 0.99, wz), trim, 0.02)
+    bs.box("win_r", (1.8, 0.1, 1.4), (3.0, 0.95, 4.4), glass, 0.02)
+    leaf = bs.mat("bush", (0.22, 0.52, 0.20), 0.8)
+    for i, bx in enumerate((-5.2, -1.6, 5.2)):
+        bs.ell(f"bush{i}", (1.1, 0.8, 0.8), (bx, 0.4, 0.6), leaf, seg=12)
+    bs.box("fence", (40, 0.15, 1.2), (0, 9.5, 0.6), bs.mat("fence", (0.9, 0.9, 0.88), 0.7), 0.02)
+    for k, tx in enumerate((-12, -9, 10, 13)):
+        bs.box(f"rtrunk{k}", (0.4, 0.4, 3.0), (tx, 8, 1.5), bs.mat("trunk2", (0.4, 0.27, 0.16), 0.8), 0.03)
+        bs.ell(f"rcan{k}", (1.8, 1.8, 1.7), (tx, 8, 4.0), leaf, seg=12)
+    # hospital front (somewhere else: x = 60)
+    hosp = gk._tex_mat("hospital_m", _sign_tex(), 0.8)
+    bs.box("hospital", (16, 0.3, 9), (60, 3.1, 4.5), bs.mat("hosp_wall", (0.92, 0.95, 0.94), 0.8), 0.0)
+    bpy.ops.mesh.primitive_plane_add(size=1)             # the sign/facade as a flat panel with clean UVs
+    pl = bpy.context.object
+    pl.name = "hospital_face"
+    pl.scale = (16, 9, 1)
+    bpy.ops.object.transform_apply(scale=True)
+    pl.data.materials.append(hosp)
+    pl.rotation_euler = (R(90), 0, 0)
+    pl.location = (60, 2.94, 4.5)
+    bs.box("hosp_floor", (20, 12, 0.1), (60, -2, 0.0), bs.mat("hosp_floor", (0.78, 0.78, 0.76), 0.8), 0.0)
+
+
+def gag_roof(w=270, h_=480, samples=6):
+    sc = base_scene_open(w, h_, samples)
+    roof_set()
+    h = an.Hero(loc=(0, 1.6, 6.35), rot_z=0, arms_down=24)
+    sc.render.fps, sc.render.fps_base = FPS, 1.0
+    EDGE = Vector((0.0, 1.6, 6.35))
+    LAND = Vector((0.0, -2.6, 0.0))
+
+    def fall(t0, t1, t_land, wobble, lie):
+        """Off the roof edge: optional wobble, then an arc down onto the lawn, landing lying (lie='back'|'front')."""
+        f = F(t0)
+        while f <= F(t_land):
+            t = (f - 1) / FPS
+            if t < t1:                                      # teeter on the edge
+                u = (t - t0) / max(1e-3, t1 - t0)
+                rx = (R(9) * math.sin(2 * math.pi * 2.5 * u) * wobble) - R(6) * u
+                key_obj(h.root, f, tuple(EDGE + Vector((0, -0.15 * u, 0))), (rx, 0, 0))
+            else:
+                u = (t - t1) / (t_land - t1)
+                p = EDGE.lerp(LAND, u)
+                p.z = EDGE.z * (1 - u * u) + 0.75 * u          # gravity: slow off the edge, fast at the bottom
+                p.z = max(p.z, 0.75)
+                tilt = (R(-90) if lie == "back" else R(90)) * smooth(u)
+                key_obj(h.root, f, tuple(p), (tilt, 0, R(10) * u))
+            f += 1
+        key_obj(h.root, F(t_land) + 3, tuple(LAND + Vector((0, 0, 0.62))), ((R(-90) if lie == "back" else R(90)), 0, R(10)))
+        key_obj(h.root, F(t_land) + 7, tuple(LAND + Vector((0, 0, 0.75))), ((R(-90) if lie == "back" else R(90)), 0, R(10)))
+
+    def flail(t0, t1, big=1.0):
+        k, t = 0, t0
+        while t <= t1 + 1e-6:
+            for s, sg in (("R", 1), ("L", -1)):
+                a = 150 + sg * 28 * math.sin(k * 2.1)
+                h.fk(F(t), [s + "Arm", s + "ForeArm"], [arm(h, s, a * big, -20 + 15 * math.cos(k * 1.7)), [(LAT, -25 - 15 * math.sin(k))]])
+            for s, sg in (("R", 1), ("L", -1)):
+                h.fk(F(t), [s + "UpLeg", s + "Leg", s + "Foot"], [[(LAT, -25 * math.sin(k * 1.8 + sg))], [(LAT, 30)], []])
+            t += 0.07
+            k += 1
+
+    def spread(f):
+        for s, sg in (("R", 1), ("L", -1)):
+            h.fk(f, [s + "Arm", s + "ForeArm"], [arm(h, s, 0, -60), [(LAT, -5)]])
+            h.fk(f, [s + "UpLeg", s + "Leg", s + "Foot"], [[(FWD, sg * 18)], [], []])
+
+    dust_m = bs.mat("dust", (0.85, 0.80, 0.70), 0.9)
+
+    def dust(t, n=7):
+        import random as _r
+        rnd = _r.Random(int(t * 100))
+        for i in range(n):
+            o = bs.ell(f"dust{t:.2f}_{i}", (0.5, 0.5, 0.4), (0, 0, 0), dust_m, seg=10)
+            a = 2 * math.pi * i / n
+            p0 = LAND + Vector((math.cos(a) * 1.2, math.sin(a) * 1.8, 0.3))
+            an.kvis(o, 1, False)
+            an.kvis(o, F(t), True)
+            for k, (u, sc_) in enumerate(((0, 0.3), (0.5, 1.2), (1, 1.6))):
+                o.location = p0 + Vector((math.cos(a), math.sin(a), 0.6)) * u * 1.4
+                o.scale = (sc_,) * 3
+                o.keyframe_insert("location", frame=F(t + 0.35 * u))
+                o.keyframe_insert("scale", frame=F(t + 0.35 * u))
+            an.kvis(o, F(t + 0.36), False)
+
+    # ---------------- real life: wobble, flail, fall, THUD, pain ... then the hospital, in casts on crutches
+    h.face(1, "worried")
+    rest_arms(h, 1)
+    fall(0.05, 0.45, 0.80, 1.0, "back")
+    flail(0.15, 0.78)
+    h.face(F(0.38), "scream")
+    spread(F(0.82))
+    h.face(F(0.82), "pain")
+    dust(0.80)
+    ev("wobble", 0.10)
+    ev("scream", 0.40)
+    ev("whoosh_fall", 0.45)
+    ev("thud", 0.80)
+    ev("crack", 0.82)
+    # hospital: casts, bandages, crutches
+    HOSP = Vector((60.0, -1.0, 0.0))
+    key_obj(h.root, F(0.95) - 1, tuple(LAND + Vector((0, 0, 0.75))), (R(-90), 0, R(10)))   # stays on the lawn until the cut
+    key_obj(h.root, F(0.95), tuple(HOSP), (0, 0, 0))
+    stand_legs(h, F(0.95))
+    white = bs.mat("cast", (0.97, 0.97, 0.95), 0.7)
+    gauze = bs.mat("gauze", (0.96, 0.95, 0.90), 0.9)
+    casts = []
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.74, minor_radius=0.13, major_segments=40, minor_segments=10)
+    hb_ = bpy.context.object
+    hb_.name = "head_bandage"
+    bs._finish(hb_, gauze)
+    attach_bone(hb_, h, "Head", offset=(0, 1.22, 0), rot=(R(90), 0, 0))           # forehead, above the eyes
+    casts.append(hb_)
+    for key, rad, ln, off in (("RForeArm", 0.46, 0.95, 0.45), ("LLeg", 0.55, 1.05, 0.5), ("RLeg", 0.55, 0.6, 0.3)):
+        bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=rad, depth=ln)
+        c_ = bpy.context.object
+        c_.name = f"cast_{key}"
+        bs._finish(c_, white)
+        attach_bone(c_, h, key, offset=(0, off, 0), rot=(R(90), 0, 0))
+        casts.append(c_)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=0.62, depth=0.42)   # neck brace
+    wrap = bpy.context.object
+    wrap.name = "neck_brace"
+    bs._finish(wrap, white)
+    attach_bone(wrap, h, "Neck", offset=(0, 0.12, 0), rot=(R(90), 0, 0))
+    casts.append(wrap)
+    for o in casts:
+        an.kvis(o, 1, False)
+        an.kvis(o, F(0.95), True)
+        an.kvis(o, F(T_HALF), False)
+    wood = bs.mat("crutch", (0.55, 0.45, 0.35), 0.5, 0.2)
+    pad = bs.mat("crutch_pad", (0.15, 0.15, 0.16), 0.7)
+    crutch = {}
+    for s, sx in (("R", 1), ("L", -1)):
+        cr_ = bs.empty(f"crutch{s}", (0, 0, 0))
+        bs.box(f"crutch{s}_pole", (0.14, 0.14, 4.1), (0, 0, 2.05), wood, 0.02, parent=cr_)
+        bs.box(f"crutch{s}_pad", (0.35, 0.8, 0.22), (0, 0, 4.1), pad, 0.06, parent=cr_)
+        bs.box(f"crutch{s}_grip", (0.12, 0.55, 0.12), (0, -0.1, 2.5), pad, 0.03, parent=cr_)
+        crutch[s] = cr_
+        an.kvis_tree(cr_, 1, False)
+        an.kvis_tree(cr_, F(0.95), True)
+        an.kvis_tree(cr_, F(T_HALF), False)
+    f = F(0.95)
+    while f < F(T_HALF):
+        t = (f - 1) / FPS
+        sway = math.sin(2 * math.pi * 1.6 * (t - 0.95))
+        root_p = HOSP + Vector((0.12 * sway, 0, 0))
+        key_obj(h.root, f, tuple(root_p), (0, R(3) * sway, 0))
+        for s, sx in (("R", 1), ("L", -1)):
+            base = HOSP + Vector((sx * 1.85 + 0.12 * sway, -0.35, 0))
+            key_obj(crutch[s], f, tuple(base), (0, R(-sx * 6) + R(3) * sway, 0))
+            if f % 2 == 1:
+                grip = base + Vector((-sx * 0.25, -0.1, 2.5))
+                h.reach(f, s, grip, pole=(sx * 1.0, 0.4, -1.0), root=(tuple(root_p), 0.0))
+        f += 1
+    h.fk(F(0.95), ["LUpLeg", "LLeg", "LFoot"], [[(LAT, -25)], [(LAT, 50)], []])   # the cast leg held up
+    h.fk(F(1.95), ["LUpLeg", "LLeg", "LFoot"], [[(LAT, -25)], [(LAT, 50)], []])
+    h.face(F(0.95), "pain")
+    h.face(F(1.55), "sad")
+    h.fk(F(0.95), ["Head"], [[(LAT, 8)]])
+    ev("crutch", 1.05)
+    ev("crutch", 1.45)
+    ev("groan", 1.0)
+    ev("sad", 1.55)
+
+    # ---------------- GTA: steps off like nothing, splat, then springs straight back up, dusts off, cool
+    key_obj(h.root, F(T_HALF), tuple(EDGE), (0, 0, 0))
+    stand_legs(h, F(T_HALF))
+    rest_arms(h, F(T_HALF))
+    h.face(F(T_HALF), "smirk")
+    f = F(T_HALF)
+    while f <= F(2.25):
+        key_obj(h.root, f, tuple(EDGE), (0, 0, 0))
+        f += 1
+    fall(2.25, 2.30, 2.62, 0.0, "front")
+    flail(2.30, 2.60, big=0.8)
+    h.face(F(2.30), "scream")
+    spread(F(2.64))
+    h.face(F(2.64), "pain")
+    dust(2.62)
+    ev("whoosh_fall", 2.28)
+    ev("thud", 2.62)
+    # lies there a moment ... then pops up in one bouncy move
+    up0, up1 = 3.10, 3.32
+    key_obj(h.root, F(up0), tuple(LAND + Vector((0, 0, 0.75))), (R(90), 0, R(10)))
+    key_obj(h.root, F(up0 + 0.10), tuple(LAND + Vector((0, 0.3, 1.6))), (R(20), 0, R(5)))
+    key_obj(h.root, F(up1), tuple(LAND + Vector((0, 0.6, 0.0))), (0, 0, 0))
+    h.scale_key(F(up1), "Spine", (1.08, 0.9, 1.08))
+    h.scale_key(F(up1 + 0.08), "Spine", (0.96, 1.05, 0.96))
+    h.scale_key(F(up1 + 0.16), "Spine", (1.0, 1.0, 1.0))
+    stand_legs(h, F(up0 + 0.10))
+    rest_arms(h, F(up1))
+    h.face(F(up0 + 0.05), "smirk")
+    ev("boing", up0 + 0.02)
+    ev("land", up1)
+    # dusts his shoulders off, puts on the shades, strolls away
+    for t, k in ((3.40, 0), (3.50, 1), (3.60, 0)):
+        h.fk(F(t), ["RArm", "RForeArm"], [arm(h, "R", BR_UP + 8 * k, BR_IN), [(LAT, BR_EL)]])
+    ev("brush", 3.42)
+    ev("brush", 3.55)
+    h.face(F(3.66), "cool")
+    ev("cool", 3.66)
+    rest_arms(h, F(3.70))
+    stroll0 = 3.72
+    for f in range(F(stroll0), NF + 1):
+        t = (f - 1) / FPS
+        u = (t - stroll0) / (T_END - stroll0)
+        key_obj(h.root, f, tuple(LAND + Vector((0.6 + 3.2 * u, 0.6, 0.06 * abs(math.sin(math.pi * t / 0.22))))), (0, 0, R(-90) * smooth(u / 0.3)))
+    for st in legs_walk(h, stroll0, T_END, period=0.44, A=26, K=40):
+        ev("step", st + 0.03)
+
+    # ---------------- camera
+    cam = bs.add_camera((0, 0, 0), (0, 0, 1), lens=35)
+    shots(cam, [
+        (0.00, 0.95, (7.0, -19.0, 7.0), (0.0, 0.5, 4.2), (6.5, -18.0, 6.0), (0.0, 0.0, 3.0), 30),      # house + lawn: the fall
+        (0.95, 2.00, (61.2, -13.0, 5.2), (60.0, -0.8, 4.2), (61.0, -12.2, 5.2), (60.0, -0.8, 4.2), 30),  # hospital: casts and crutches, sign above
+        (2.00, 3.00, (7.0, -19.0, 7.0), (0.0, 0.5, 4.2), (6.5, -18.0, 6.0), (0.0, 0.0, 3.0), 30),      # same angle: he just steps off
+        (3.00, 4.00, (2.0, -12.5, 4.6), (0.4, -2.4, 1.8), (5.0, -11.5, 4.2), (2.8, -2.0, 2.6), 30),     # close: lying, pops up, dusts off, strolls
+    ])
+    an.FPS = FPS
+    an.shake_cam(cam, F(0.80), F(0.92), 0.08, seed=31)
+    an.shake_cam(cam, F(2.62), F(2.75), 0.08, seed=32)
+    print("quaternion sign flips repaired:", an.fix_rotation_keys(h.arm), "| speed-limit passes:", an.limit_arm_speed(h.arm, max_deg=9.0, iters=200))
+    return sc
+
+
+def base_scene_open(w, h_, samples):
+    sc = an.era_scene("2026", w, h_, samples, frames=NF, fps=FPS)
+    gk.daylight(sc)
+    return sc
+
+
+GAGS = {"taxi": gag_taxi, "shop": gag_shop, "roof": gag_roof}
 
 
 def main():
