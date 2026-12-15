@@ -12,7 +12,11 @@ FS=$((H * 46 / 1280)); BW=$((H * 4 / 1280)); Y=$((H * 70 / 1280))
 LIST=$OUT/list.txt; : > "$LIST"
 for G in taxi shop roof traffic; do
   D=$OUT/$G
-  python3 scene/make_audio_gta.py "$D/events_$G.json" "$D/audio.wav" "$DUR" "$SPLIT"
+  if [ -f "$D/faces_$G.json" ] && [ "${GTA_AUDIO:-2}" = "2" ]; then
+    python3 scene/make_audio_gta2.py "$D/events_$G.json" "$D/faces_$G.json" "$D/audio.wav" "$DUR" "$SPLIT"
+  else
+    python3 scene/make_audio_gta.py "$D/events_$G.json" "$D/audio.wav" "$DUR" "$SPLIT"
+  fi
   CAP="drawtext=fontfile=$SANS:text='Situations in Real Life':fontsize=$FS:fontcolor=white:borderw=$BW:bordercolor=black:x=(w-text_w)/2:y=$Y:enable='lt(t,$SPLIT)',drawtext=fontfile=$SANS:text='Situations in GTA 6':fontsize=$FS:fontcolor=white:borderw=$BW:bordercolor=black:x=(w-text_w)/2:y=$Y:enable='gte(t,$SPLIT)'"
   ffmpeg -y -loglevel error -framerate 50 -pattern_type glob -i "$D/f_*.png" -i "$D/audio.wav" \
     -vf "$CAP,format=yuv420p" -c:v libx264 -crf 15 -preset slow -r 50 -c:a pcm_s16le -shortest "$D/seg.mkv"
