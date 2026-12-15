@@ -1121,12 +1121,14 @@ def main():
     else:
         a, b = int(sys.argv[4]), int(sys.argv[5])
         w, h_, s = (int(x) for x in sys.argv[6:9]) if len(sys.argv) >= 9 else (270, 480, 6)
+        step = int(sys.argv[9]) if len(sys.argv) >= 10 else 1
         bpy.ops.wm.open_mainfile(filepath=blend)
         sc = bpy.context.scene
         sc.render.fps, sc.render.fps_base = FPS, 1.0
         sc.render.resolution_x, sc.render.resolution_y = w, h_
         sc.cycles.samples = s
         sc.frame_start, sc.frame_end = a, b
+        sc.frame_step = step                       # step 2 = 50 fps output from the 100 fps animation
         sc.render.filepath = os.path.join(out, "f_")
         sc.render.use_overwrite = False
         sc.render.use_placeholder = True
