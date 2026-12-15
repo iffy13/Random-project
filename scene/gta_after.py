@@ -505,12 +505,14 @@ def after_shop():
     ev = S.ev
     rootc = (tuple(HC), yawc)
     # ---- real life: the receipt keeps printing ... down the counter, onto the floor
-    paper = an.emissive("receipt_m", (0.97, 0.97, 0.94), 0.25)[0]
+    paper = gk._tex_mat("receipt_m", paper_tex("receipt", [("SUPERMART", 40, (30, 30, 30))] +
+                                              [("item ......... $%d.%02d" % (3 + (i * 7) % 19, (i * 37) % 100), 26, (70, 70, 70))
+                                               for i in range(22)], size=(300, 1400), bg=(255, 246, 215)), 0.6)
     segs = []
     RY = -1.75                                                                      # near end of the counter (camera side)
     for name, size, loc in (("rc_a", (1.3, 0.6, 0.02), (11.5, RY, 2.23)),          # along the counter top (grows -x)
                             ("rc_b", (0.02, 0.6, 2.2), (10.86, RY, 1.1)),           # down the front (grows -z)
-                            ("rc_c", (3.2, 0.6, 0.02), (9.3, RY, 0.02))):           # piling across the floor
+                            ("rc_c", (0.8, 4.5, 0.02), (10.5, RY, 0.02))):          # unrolling across the floor toward us
         o = bs.box(name, size, (0, 0, 0), paper, 0.0)
         o.location = loc
         segs.append(o)
@@ -519,7 +521,7 @@ def after_shop():
     only_in([printer], 2.0, 4.5)
     for o, axis, t0, t1, anchor in ((segs[0], 0, 2.15, 2.45, (12.1, RY, 2.23)),
                                     (segs[1], 2, 2.45, 2.75, (10.86, RY, 2.22)),
-                                    (segs[2], 0, 2.75, 3.05, (10.86, RY, 0.02))):
+                                    (segs[2], 1, 2.75, 3.05, (10.5, RY + 0.3, 0.03))):
         full = list(o.dimensions)
         o.location = anchor
         me = o.data
