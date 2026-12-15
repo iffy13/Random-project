@@ -1,0 +1,50 @@
+{
+ "laugh": [
+  "scene/assets/sfx_ref/laugh_pizza03.wav",
+  "scene/assets/sfx_ref/laugh_oreo02.wav"
+ ],
+ "curious": [
+  "scene/assets/sfx_ref/curious_pizza01.wav",
+  "scene/assets/sfx_ref/curious_pizza02.wav"
+ ],
+ "shock": [
+  "scene/assets/sfx_ref/shock_oreo01.wav",
+  "scene/assets/sfx_ref/shock_pizza24.wav",
+  "scene/assets/sfx_ref/shock_pizza19.wav"
+ ],
+ "crunch": [
+  "scene/assets/sfx_ref/crunch_pizza04.wav"
+ ],
+ "bliss": [
+  "scene/assets/sfx_ref/bliss_pizza10.wav",
+  "scene/assets/sfx_ref/bliss_oreo14.wav"
+ ],
+ "smug": [
+  "scene/assets/sfx_ref/smug_pizza13.wav",
+  "scene/assets/sfx_ref/smug_oreo00.wav"
+ ],
+ "suspicious": [
+  "scene/assets/sfx_ref/suspicious_pizza15.wav",
+  "scene/assets/sfx_ref/suspicious_oreo12.wav"
+ ],
+ "angry": [
+  "scene/assets/sfx_ref/angry_pizza17.wav",
+  "scene/assets/sfx_ref/angry_oreo13.wav"
+ ],
+ "disgust": [
+  "scene/assets/sfx_ref/disgust_pizza20.wav",
+  "scene/assets/sfx_ref/disgust_pizza21.wav"
+ ],
+ "annoyed": [
+  "scene/assets/sfx_ref/annoyed_pizza26.wav",
+  "scene/assets/sfx_ref/annoyed_oreo20.wav"
+ ],
+ "happy": [
+  "scene/assets/sfx_ref/happy_oreo15.wav",
+  "scene/assets/sfx_ref/happy_pizza00.wav"
+ ],
+ "chew": [
+  "scene/assets/sfx_ref/chew_oreo03.wav",
+  "scene/assets/sfx_ref/chew_oreo05.wav"
+ ]
+}

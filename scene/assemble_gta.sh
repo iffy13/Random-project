@@ -12,9 +12,9 @@ FS=$((H * 46 / 1280)); BW=$((H * 4 / 1280)); Y=$((H * 70 / 1280))
 LIST=$OUT/list.txt; : > "$LIST"
 for G in taxi shop roof traffic; do
   D=$OUT/$G
-  if [ "${GTA_AUDIO:-3}" = "3" ]; then
+  if [ "${GTA_AUDIO:-4}" -ge 3 ]; then
     python3 -c "import wave; w=wave.open('$D/audio.wav','wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(44100); w.writeframes(bytes(2*int(44100*$DUR)))"
-  elif [ -f "$D/faces_$G.json" ] && [ "${GTA_AUDIO:-3}" = "2" ]; then
+  elif [ -f "$D/faces_$G.json" ] && [ "${GTA_AUDIO:-4}" = "2" ]; then
     python3 scene/make_audio_gta2.py "$D/events_$G.json" "$D/faces_$G.json" "$D/audio.wav" "$DUR" "$SPLIT"
   else
     python3 scene/make_audio_gta.py "$D/events_$G.json" "$D/audio.wav" "$DUR" "$SPLIT"
@@ -24,8 +24,12 @@ for G in taxi shop roof traffic; do
     -vf "$CAP,format=yuv420p" -c:v libx264 -crf 15 -preset slow -r 50 -c:a pcm_s16le -shortest "$D/seg.mkv"
   echo "file '$D/seg.mkv'" >> "$LIST"
 done
-if [ "${GTA_AUDIO:-3}" = "3" ]; then         # one continuous signature track under the whole video
-  python3 scene/make_audio_gta3.py "$OUT" "$OUT/audio_full.wav" "$DUR" "$SPLIT"
+if [ "${GTA_AUDIO:-4}" -ge 3 ]; then         # one continuous track under the whole video
+  if [ "${GTA_AUDIO:-4}" = "4" ]; then
+    python3 scene/make_audio_gta4.py "$OUT" "$OUT/audio_full.wav" "$DUR" "$SPLIT" "${GTA_MELODY:-A}"
+  else
+    python3 scene/make_audio_gta3.py "$OUT" "$OUT/audio_full.wav" "$DUR" "$SPLIT"
+  fi
   ffmpeg -y -loglevel error -f concat -safe 0 -i "$LIST" -i "$OUT/audio_full.wav" -map 0:v -map 1:a \
     -c:v libx264 -crf 15 -preset slow -pix_fmt yuv420p -c:a aac -b:a 192k -shortest "$OUT/gta_test_clean.mp4"
 else

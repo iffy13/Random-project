@@ -3,3 +3,6 @@ __pycache__/
 # unwatermarked deliverable stays private until payment
 renders/*clean*
 *.blend1
+
+# sound effects cut from the buyer's reference videos: not ours to redistribute
+scene/assets/sfx_ref/*.wav
