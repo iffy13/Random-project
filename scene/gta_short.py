@@ -23,6 +23,7 @@ FPS = 100
 R = math.radians
 LAT, FWD, UP = (1, 0, 0), (0, 1, 0), (0, 0, 1)
 EVENTS = []
+CTX = {}                                                  # each gag's locals, for its aftermath beats
 T_HALF, T_END = 2.0, 4.0
 NF = int(T_END * FPS)
 
@@ -160,7 +161,8 @@ def gag_taxi(w=270, h_=480, samples=6):
     taxi = gk.car("taxi", "taxi", "taxi", door=True)
     T = taxi["root"]
     yaw_c = R(180)                                          # drives toward -x (screen left)
-    drv = gk.noob("driver", shirt=(0.95, 0.95, 0.95), pants=(0.15, 0.15, 0.2), skin=(0.85, 0.62, 0.42))
+    drv = gk.noob("driver", shirt=(0.95, 0.95, 0.95), pants=(0.15, 0.15, 0.2), skin=(0.85, 0.62, 0.42),
+                  faces=("smile", "shock", "scared", "dazed", "angry"))
     h = an.Hero(loc=tuple(HERO), rot_z=0, arms_down=24)
     sc.render.fps, sc.render.fps_base = FPS, 1.0
     for s in "RL":
@@ -329,6 +331,7 @@ def gag_taxi(w=270, h_=480, samples=6):
     an.FPS = FPS
     an.shake_cam(cam, F(3.0), F(3.45), 0.04, seed=11)
     print("quaternion sign flips repaired:", an.fix_rotation_keys(h.arm), "| speed-limit passes:", an.limit_arm_speed(h.arm, max_deg=6.0, iters=300))
+    CTX.update(locals())
     return sc
 
 
@@ -659,6 +662,7 @@ def gag_shop(w=270, h_=480, samples=6):
     an.FPS = FPS
     an.shake_cam(cam, F(2.2), F(2.5), 0.03, seed=21)
     print("quaternion sign flips repaired:", an.fix_rotation_keys(h.arm), "| speed-limit passes:", an.limit_arm_speed(h.arm, max_deg=7.0, iters=300))
+    CTX.update(locals())
     return sc
 
 
@@ -935,6 +939,7 @@ def gag_roof(w=270, h_=480, samples=6):
     an.shake_cam(cam, F(0.80), F(0.92), 0.08, seed=31)
     an.shake_cam(cam, F(2.62), F(2.75), 0.08, seed=32)
     print("quaternion sign flips repaired:", an.fix_rotation_keys(h.arm), "| speed-limit passes:", an.limit_arm_speed(h.arm, max_deg=9.0, iters=200))
+    CTX.update(locals())
     return sc
 
 
@@ -1100,6 +1105,7 @@ def gag_traffic(w=270, h_=480, samples=6):
     an.FPS = FPS
     an.shake_cam(cam, F(2.05), F(2.45), 0.02, seed=41)
     print("quaternion sign flips repaired:", an.fix_rotation_keys(h.arm), "| speed-limit passes:", an.limit_arm_speed(h.arm, max_deg=9.0, iters=200))
+    CTX.update(locals())
     return sc
 
 
@@ -1114,10 +1120,13 @@ def main():
         w, h_, s = (int(x) for x in sys.argv[4:7]) if len(sys.argv) >= 7 else (270, 480, 6)
         GAGS[gag](w, h_, s)
         finish_acting()
+        if os.environ.get("GTA_SHORT_CUT") != "1":        # default: the long cut with aftermaths (9 s per gag)
+            import gta_after
+            gta_after.extend(sys.modules[__name__], gag)
         with open(os.path.join(out, f"events_{gag}.json"), "w") as fh:
             json.dump(sorted(EVENTS, key=lambda e: e["t"]), fh, indent=1)
         bpy.ops.wm.save_as_mainfile(filepath=blend)
-        print("saved", blend, "frames", NF, "events", len(EVENTS))
+        print("saved", blend, "frames", bpy.context.scene.frame_end, "events", len(EVENTS))
     else:
         a, b = int(sys.argv[4]), int(sys.argv[5])
         w, h_, s = (int(x) for x in sys.argv[6:9]) if len(sys.argv) >= 9 else (270, 480, 6)

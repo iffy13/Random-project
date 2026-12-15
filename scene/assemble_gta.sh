@@ -4,6 +4,7 @@
 # Writes <work_dir>/gta_test_clean.mp4 and <work_dir>/gta_test_SAMPLE_watermarked.mp4
 set -euo pipefail
 OUT=${1:?work dir}
+DUR=${GTA_DUR:-9.0}; SPLIT=${GTA_SPLIT:-4.5}         # per situation: real life 0-SPLIT, GTA SPLIT-DUR
 cd "$(dirname "$0")/.."
 SANS=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
 H=$(python3 -c "from PIL import Image; import glob; print(Image.open(sorted(glob.glob('$OUT/taxi/f_*.png'))[0]).size[1])")
@@ -11,8 +12,8 @@ FS=$((H * 46 / 1280)); BW=$((H * 4 / 1280)); Y=$((H * 70 / 1280))
 LIST=$OUT/list.txt; : > "$LIST"
 for G in taxi shop roof traffic; do
   D=$OUT/$G
-  python3 scene/make_audio_gta.py "$D/events_$G.json" "$D/audio.wav" 4.0
-  CAP="drawtext=fontfile=$SANS:text='Situations in Real Life':fontsize=$FS:fontcolor=white:borderw=$BW:bordercolor=black:x=(w-text_w)/2:y=$Y:enable='lt(t,2)',drawtext=fontfile=$SANS:text='Situations in GTA 6':fontsize=$FS:fontcolor=white:borderw=$BW:bordercolor=black:x=(w-text_w)/2:y=$Y:enable='gte(t,2)'"
+  python3 scene/make_audio_gta.py "$D/events_$G.json" "$D/audio.wav" "$DUR" "$SPLIT"
+  CAP="drawtext=fontfile=$SANS:text='Situations in Real Life':fontsize=$FS:fontcolor=white:borderw=$BW:bordercolor=black:x=(w-text_w)/2:y=$Y:enable='lt(t,$SPLIT)',drawtext=fontfile=$SANS:text='Situations in GTA 6':fontsize=$FS:fontcolor=white:borderw=$BW:bordercolor=black:x=(w-text_w)/2:y=$Y:enable='gte(t,$SPLIT)'"
   ffmpeg -y -loglevel error -framerate 50 -pattern_type glob -i "$D/f_*.png" -i "$D/audio.wav" \
     -vf "$CAP,format=yuv420p" -c:v libx264 -crf 15 -preset slow -r 50 -c:a pcm_s16le -shortest "$D/seg.mkv"
   echo "file '$D/seg.mkv'" >> "$LIST"

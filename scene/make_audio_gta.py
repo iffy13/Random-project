@@ -13,6 +13,7 @@ import numpy as np
 SR = 44100
 ev = json.load(open(sys.argv[1]))
 DUR = float(sys.argv[3]) if len(sys.argv) > 3 else 4.0
+SPLIT = float(sys.argv[4]) if len(sys.argv) > 4 else 2.0      # where the GTA half starts
 N = int(SR * DUR)
 out = np.zeros(N)
 rng = np.random.default_rng(66)
@@ -312,8 +313,61 @@ def bed_gta(t0, t1):
         k += 1
 
 
-bed_real(0.0, 2.0)
-bed_gta(2.0, DUR)
+def fx_siren(dur):
+    n = int(dur * SR)
+    t = tt(n)
+    f = 700 + 260 * np.sign(np.sin(2 * np.pi * t / 0.7))                # two-tone wail, getting closer
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    return (np.sin(ph) + 0.25 * np.sin(2 * ph)) * np.minimum(1, t / max(dur, 1e-3) + 0.15) * 0.5
+
+
+def fx_laugh():
+    s = np.zeros(int(0.6 * SR))
+    for k in range(4):                                                    # "ha-ha-ha-ha"
+        d = 0.1
+        n = int(d * SR)
+        v = (np.sign(np.sin(2 * np.pi * (260 - 15 * k) * tt(n))) * 0.4 + band(n, 400, 2500) * 0.6) * np.sin(np.pi * tt(n) / d)
+        i = int(k * 0.14 * SR)
+        s[i:i + n] += v
+    return np.convolve(s, np.ones(25) / 25, mode="same") * 0.7
+
+
+def fx_angry():
+    n = int(0.5 * SR)
+    f = 140 + 30 * np.sin(2 * np.pi * 9 * tt(n))
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    return np.convolve(np.sign(np.sin(ph)), np.ones(40) / 40, mode="same") * adsr(n, 0.02, 0.1, 0.8, 0.12) * 0.6
+
+
+def fx_printer(dur):
+    n = int(dur * SR)
+    t = tt(n)
+    return (0.5 * np.sign(np.sin(2 * np.pi * 52 * t)) * band(n, 800, 4000) + 0.3 * tone(320, dur)) * 0.35
+
+
+def fx_gasp():
+    n = int(0.25 * SR)
+    return band(n, 900, 5000) * np.sin(np.pi * tt(n) / 0.25) ** 0.5 * env(n, 0.01, 0.2) * 0.8
+
+
+def fx_paper():
+    n = int(0.25 * SR)
+    return band(n, 2000, 9000) * (0.5 + 0.5 * np.sin(2 * np.pi * 30 * tt(n))) * env(n, 0.005, 0.1) * 0.6
+
+
+def fx_sting_sad():
+    s = np.zeros(int(1.0 * SR))
+    for k, f in enumerate((392.0, 369.99, 349.23, 329.63)):              # descending "wah wah wah waaah"
+        d = 0.22 if k < 3 else 0.5
+        n = int(d * SR)
+        v = (np.sin(2 * np.pi * f * tt(n)) + 0.5 * np.sign(np.sin(2 * np.pi * f * tt(n)))) * adsr(n, 0.02, 0.05, 0.8, 0.08)
+        i = int(k * 0.22 * SR)
+        s[i:i + n] += v[: len(s) - i]
+    return s * 0.5
+
+
+bed_real(0.0, SPLIT)
+bed_gta(SPLIT, DUR)
 
 # ------------------------------------------------------------------ cues
 for e in ev:
@@ -391,6 +445,24 @@ for e in ev:
         add(t, fx_thud(), 0.5)
     elif n == "wobble":
         add(t, fx_whoosh(0.35, 200, 1200), 0.3)
+    elif n == "siren":
+        add(t, fx_siren(t1 - t), 0.45)
+    elif n == "laugh":
+        add(t, fx_laugh(), 0.55)
+    elif n == "angry":
+        add(t, fx_angry(), 0.55)
+    elif n == "stomp":
+        add(t, fx_thud(), 0.45)
+    elif n == "printer":
+        add(t, fx_printer(t1 - t), 0.5)
+    elif n == "gasp":
+        add(t, fx_gasp(), 0.6)
+    elif n == "paper":
+        add(t, fx_paper(), 0.5)
+    elif n == "sting_sad":
+        add(t, fx_sting_sad(), 0.6)
+    elif n == "honk_long":
+        add(t, fx_honk(t1 - t), 0.4)
     elif n == "hum":
         pass                                                   # the music bed covers it
 

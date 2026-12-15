@@ -279,6 +279,11 @@ def noob_face(name, kind):
             d.line([cx - 40, 140 - sg * 18, cx + 40, 140 + sg * 18], fill=ink, width=14)
         pts = [(170 + 24 * i, 340 + (14 if i % 2 else -14)) for i in range(8)]
         d.line(pts, fill=ink, width=12)
+    elif kind == "angry":
+        for cx, sg in ((190, 1), (322, -1)):
+            d.ellipse([cx - 22, 185, cx + 22, 255], fill=ink)
+            d.line([cx - 44, 150 - sg * 22, cx + 44, 150 + sg * 22], fill=ink, width=16)
+        d.arc([170, 330, 342, 430], 205, 335, fill=ink, width=14)
     elif kind == "dazed":
         for cx in (190, 322):
             for r in (40, 26, 12):
